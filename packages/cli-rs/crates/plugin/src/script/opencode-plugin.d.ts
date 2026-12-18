@@ -3139,6 +3139,13 @@ declare module "opencode:plugin" {
     mediaInput?: ModelMediaInput
   }
 
+  export type ProviderCustomModel = {
+    id: string
+    name?: string
+  }
+
+  export type ProviderCustomPackage = "@opencode/ai/providers/openai-compatible" | "@opencode/ai/providers/anthropic-compatible"
+
   export type ProviderID = string
 
   export type ProviderInfo = {
@@ -5430,6 +5437,20 @@ declare module "opencode:plugin" {
           }
           title?: string | null
         }) => Promise<PersistentPtyInfo>
+      }
+      provider: {
+        custom: {
+          create: (input: {
+            location?: { directory?: string }
+            id: string
+            name: string
+            package: ProviderCustomPackage
+            baseURL: string
+            apiKey?: string
+            headers?: Record<string, string>
+            models: ProviderCustomModel[]
+          }) => Promise<void>
+        }
       }
       push: {
         device: {
