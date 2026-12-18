@@ -1,0 +1,121 @@
+name: local-build
+
+# Builds a personal Windows x64 install of this branch: the Rune desktop setup plus the matching
+# opencode server CLI, bundled inside it, so UI that calls a new server endpoint has a server that
+# answers. Not a release: the artifacts are unsigned, the version is local, and nothing is published.
+#
+#   gh workflow run local-build.yml --ref <branch>
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version stamped into both binaries
+        type: string
+        default: 0.0.0-local
+      channel:
+        description: Build channel; dev installs beside an official stable OpenCode
+        type: choice
+        options: [dev, stable]
+        default: dev
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+  OPENCODE_VERSION: ${{ inputs.version }}
+  OPENCODE_CHANNEL: ${{ inputs.channel == 'stable' && 'latest' || 'dev' }}
+  OPENCODE_RUNE_VERSION: ${{ inputs.version }}
+  OPENCODE_RUNE_BUILD_CHANNEL: ${{ inputs.channel }}
+
+jobs:
+  # Cross-compiles the Windows CLI on Linux, the way the release workflow's build-cli job does.
+  cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: ./.github/actions/setup-bun
+        with:
+          bun-version: 1.4.4
+
+      - name: Build the Windows CLI
+        working-directory: packages/cli
+        env:
+          OPENCODE_TARGET: windows-x64-baseline
+          BUN_COMPILE_RELEASE: bun-v1.4.4
+          GH_TOKEN: ${{ github.token }} # read-only; raises the rate limit for Bun release downloads
+        run: bun run build --skip-web-ui
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: opencode-cli-windows-x64
+          path: packages/cli/dist/cli-windows-x64-baseline/bin/opencode.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  desktop:
+    needs: cli
+    runs-on: windows-2025
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          sparse-checkout: |
+            /.gitignore
+            /packages/desktop/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: opencode-cli-windows-x64
+          path: ${{ runner.temp }}/cli
+
+      - name: Install the Rust toolchain
+        working-directory: packages/desktop
+        shell: bash
+        run: rustup toolchain install
+
+      - name: Stamp the crate version
+        working-directory: packages/desktop
+        shell: bash
+        run: apps/desktop/scripts/set-crate-version.sh "$PWD" "$OPENCODE_RUNE_VERSION"
+
+      # -NoPgo keeps the shipped thin loader + DLL layout while skipping the profile-guided
+      # optimisation that a personal build has no trained profile for.
+      - name: Build and stage the app
+        working-directory: packages/desktop
+        shell: pwsh
+        env:
+          OPENCODE_RUNE_BUNDLE_CLI: "0" # this run's CLI goes in below, instead of a published one
+        run: apps/installer/scripts/package.ps1 -Out "$env:RUNNER_TEMP/stage" -Arch x64 -Profile release-thin -NoPgo -StageOnly
+
+      - name: Bundle this run's CLI and build the setup
+        working-directory: packages/desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'stage/stage'
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'cli/opencode.exe') (Join-Path $stage 'opencode-cli.exe')
+          Set-Content -NoNewline -Encoding ascii -Path (Join-Path $stage 'opencode-cli.version') -Value $env:OPENCODE_RUNE_VERSION
+          $out = Join-Path $env:RUNNER_TEMP 'out'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $payload = Join-Path $out "OpenCode-Rune-$env:OPENCODE_RUNE_VERSION-windows-x64.tar.zst"
+          $entries = @(Get-ChildItem -LiteralPath $stage | Sort-Object Name | ForEach-Object Name)
+          & "$env:SystemRoot\System32\tar.exe" --format paxr --zstd --options 'zstd:compression-level=3,zstd:threads=0' -cf $payload -C $stage -- @entries
+          if ($LASTEXITCODE -ne 0) { throw "packing $payload failed" }
+          apps/installer/scripts/package.ps1 -Out $out -Arch x64 -Profile release-thin -Payload $payload
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: opencode-rune-windows-x64
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
