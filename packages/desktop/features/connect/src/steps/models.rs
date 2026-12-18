@@ -159,7 +159,7 @@ pub fn models_key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> boo
         if open.search.is_composing() {
             return false;
         }
-        let Some(provider) = open.dialog.provider.as_ref() else { return false };
+        let Some(provider) = open.dialog.provider() else { return false };
         let query = SearchQuery::new(&open.search.text);
         let (_, groups) = filtered_groups(host, &provider.id, &query);
         let active = open.active.as_deref();
