@@ -1067,6 +1067,23 @@ function projectSession(
         yield* run(db, event)
         yield* setSession(db, event.data.sessionID, { model: event.data.model, time_updated: event.created })
       })
+    // Pinning one integration leaves the other integrations' pins alone, so the map is merged rather than replaced.
+    case SessionEvent.CredentialSelected.type:
+      return Effect.gen(function* () {
+        const row = yield* db
+          .select({ credentials: SessionTable.credentials })
+          .from(SessionTable)
+          .where(eq(SessionTable.id, event.data.sessionID))
+          .get()
+          .pipe(Effect.orDie)
+        const credentials = { ...row?.credentials }
+        if (event.data.credentialID === null) delete credentials[event.data.integrationID]
+        else credentials[event.data.integrationID] = event.data.credentialID
+        yield* setSession(db, event.data.sessionID, {
+          credentials: Object.keys(credentials).length > 0 ? credentials : null,
+          time_updated: event.created,
+        })
+      })
     case SessionEvent.Renamed.type:
       return setSession(db, event.data.sessionID, { title: event.data.title, time_updated: event.created })
     case SessionEvent.MetadataUpdated.type:
