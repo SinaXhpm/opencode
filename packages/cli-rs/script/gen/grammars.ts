@@ -6,7 +6,7 @@
 // each linked filetype with its aliases and sources (parity/deviations/H06-highlight-queries.md).
 import parsers from "../../../tui/src/parsers-config"
 
-const root = new URL("../../assets/queries/", import.meta.url).pathname
+const root = Bun.fileURLToPath(new URL("../../assets/queries/", import.meta.url))
 const core = Bun.resolveSync("@opentui/core/package.json", import.meta.dir).replace(/package\.json$/, "")
 // Core's query cache: getDataPaths().globalDataPath, then tree-sitter/queries.
 const cache = `${process.env.XDG_DATA_HOME || `${process.env.HOME}/.local/share`}/opentui/tree-sitter/queries`
@@ -33,8 +33,9 @@ const own = await Promise.all(
   })),
 )
 const entries = [...own, ...tui]
-// A grammar dropped from the table must not leave a stale generated query in git.
-for (const file of new Bun.Glob("*/highlights.scm").scanSync(root))
+// A grammar dropped from the table must not leave a stale generated query in git. The glob reports the platform's
+// separator, so normalize before comparing: `zig\highlights.scm` matches no entry and would delete every query.
+for (const file of [...new Bun.Glob("*/highlights.scm").scanSync(root)].map((hit) => hit.replaceAll("\\", "/")))
   if (!entries.some((entry) => file === `${entry.filetype}/highlights.scm`)) await Bun.file(root + file).delete()
 for (const entry of entries) await Bun.write(`${root}${entry.filetype}/highlights.scm`, translateLuaMatch(entry.query))
 const manifest = entries.map((entry) => ({ filetype: entry.filetype, aliases: entry.aliases, sources: entry.sources }))

@@ -17,7 +17,7 @@
 // and the bytes still held at the end (`kept`, `malloc kept`), are printed for information only.
 import os from "node:os"
 
-const root = new URL("..", import.meta.url).pathname
+const root = Bun.fileURLToPath(new URL("..", import.meta.url))
 const args = process.argv.slice(2)
 
 type Record = {
