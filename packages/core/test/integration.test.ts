@@ -313,6 +313,54 @@ describe("Integration", () => {
     }),
   )
 
+  it.effect("names an OAuth account with its method's label unless the sign-in names it", () =>
+    Effect.gen(function* () {
+      const integrations = yield* Integration.Service
+      const credentials = yield* Credential.Service
+      const integrationID = Integration.ID.make("openai")
+      const methodID = Integration.MethodID.make("chatgpt")
+      yield* integrations.transform((editor) => {
+        editor.update(integrationID, (integration) => (integration.name = "OpenAI"))
+        editor.method.update({
+          integrationID,
+          method: { id: methodID, type: "oauth", label: "ChatGPT" },
+          label: (value) => (typeof value.metadata?.email === "string" ? value.metadata.email : undefined),
+          authorize: () =>
+            Effect.succeed({
+              mode: "code" as const,
+              url: "https://example.com/authorize",
+              instructions: "Paste the code",
+              callback: (email: string) =>
+                Effect.succeed(
+                  Credential.OAuth.make({
+                    type: "oauth",
+                    methodID,
+                    access: "access",
+                    refresh: "refresh",
+                    expires: 1,
+                    metadata: email ? { email } : {},
+                  }),
+                ),
+            }),
+        })
+      })
+      const signIn = Effect.fn(function* (email: string, label?: string) {
+        const attempt = yield* integrations.oauth.connect({ integrationID, methodID, label })
+        yield* integrations.oauth.complete({ integrationID, attemptID: attempt.attemptID, code: email })
+      })
+
+      yield* signIn("a@example.com")
+      yield* signIn("b@example.com", "Work")
+      yield* signIn("")
+
+      expect((yield* credentials.list(integrationID)).map((credential) => credential.label)).toEqual([
+        "a@example.com",
+        "Work",
+        "OpenAI",
+      ])
+    }),
+  )
+
   it.effect("revokes an OAuth credential before removing it, even when revocation fails", () =>
     Effect.gen(function* () {
       const integrations = yield* Integration.Service

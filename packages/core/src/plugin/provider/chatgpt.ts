@@ -115,6 +115,8 @@ const signIn = (app: App.Info, active: () => Credential.OAuth | undefined, stora
       type: "oauth",
       label: "Sign in with ChatGPT",
     },
+    // Each sign-in adds an account, so its email tells them apart where they are listed and switched.
+    label: (value) => Option.getOrUndefined(decodeMetadata(value.metadata))?.email,
     authorize: () =>
       Effect.gen(function* () {
         const storedHostID = yield* storage.get("chatgpt-agent-host-id")
