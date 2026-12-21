@@ -16,7 +16,7 @@ use super::{Item, PickerHost, Pickers};
 
 /// Console integration id (`CONSOLE_INTEGRATION` in `dialog-machine.ts`).
 pub const CONSOLE_INTEGRATION: &str = "opencode";
-const ACCOUNT_MAX_W: f32 = 220.0;
+pub(super) const ACCOUNT_MAX_W: f32 = 220.0;
 
 /// Whether a model picker section heads the Console workspace's OpenCode group (`Lead`) or
 /// follows inside it (`Sub`) (`picker-sections.ts:38-43`, `opencode#66848`).
@@ -88,7 +88,8 @@ pub(super) fn workspace_provider_rank(provider_id: &str) -> usize {
     }
 }
 
-/// Explicit state machine for popovers opened from the model picker's OpenCode header.
+/// Explicit state machine for popovers opened from the model picker's section headers: the
+/// OpenCode header's Account switcher and Go usage, and another provider's account switcher.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum HeaderMenu {
     #[default]
@@ -99,11 +100,18 @@ pub enum HeaderMenu {
     GoUsage {
         active: Option<usize>,
     },
+    /// The account switcher of a provider section whose integration has several accounts
+    /// (`accounts`), by that integration.
+    ProviderAccounts {
+        integration: String,
+        active: Option<usize>,
+    },
 }
 
 pub enum HeaderMenuEvent {
     ToggleAccounts,
     ToggleGo,
+    ToggleProviderAccounts(String),
     Close,
 }
 
@@ -118,7 +126,9 @@ impl HeaderMenu {
 
     pub fn hover(&mut self, index: usize) {
         match self {
-            Self::Accounts { active } | Self::GoUsage { active } => *active = Some(index),
+            Self::Accounts { active } | Self::GoUsage { active } | Self::ProviderAccounts { active, .. } => {
+                *active = Some(index)
+            }
             Self::Closed => {}
         }
     }
@@ -131,6 +141,14 @@ fn dispatch_header_menu_inner(pk: &mut Pickers, event: HeaderMenuEvent, tx: &mut
         (_, HeaderMenuEvent::ToggleAccounts) => HeaderMenu::Accounts { active: None },
         (HeaderMenu::GoUsage { .. }, HeaderMenuEvent::ToggleGo) => HeaderMenu::Closed,
         (_, HeaderMenuEvent::ToggleGo) => HeaderMenu::GoUsage { active: None },
+        (HeaderMenu::ProviderAccounts { integration, .. }, HeaderMenuEvent::ToggleProviderAccounts(toggled))
+            if *integration == toggled =>
+        {
+            HeaderMenu::Closed
+        }
+        (_, HeaderMenuEvent::ToggleProviderAccounts(integration)) => {
+            HeaderMenu::ProviderAccounts { integration, active: None }
+        }
         (_, HeaderMenuEvent::Close) => HeaderMenu::Closed,
     };
     let opened = next.is_open();
@@ -150,7 +168,7 @@ pub(super) fn dispatch_header_menu<S: PickerHost>(s: &mut S, event: HeaderMenuEv
 
 /// Accounts sorted alphabetically by `(label, id)` so rows stay put when the server moves the
 /// active account first (`picker-header.tsx:74-76`).
-fn sorted_accounts(accounts: &[WorkspaceAccount]) -> Vec<WorkspaceAccount> {
+pub(super) fn sorted_accounts(accounts: &[WorkspaceAccount]) -> Vec<WorkspaceAccount> {
     let mut out = accounts.to_vec();
     out.sort_unstable_by(|a, b| {
         rune::text::compare_names(&a.label, &b.label).then_with(|| a.id.cmp(&b.id))
@@ -363,12 +381,13 @@ mod header_ops {
                         AccountPick::Account { account, is_active } => {
                             dispatch_header_menu(s, HeaderMenuEvent::Close, tx);
                             if !is_active {
-                                s.picker_activate_account(&account.id, &account.label, tx);
+                                let name = opencode_i18n::t!("provider.connect.opencode.name");
+                                s.picker_activate_account(name, &account.id, &account.label, tx);
                             }
                         }
                         AccountPick::Connect(manage) => {
                             s.pickers_mut().header_menu.close();
-                            s.picker_connect_opencode(*manage, tx);
+                            s.picker_connect_integration(super::CONSOLE_INTEGRATION, *manage, tx);
                         }
                     }
                 },
@@ -467,7 +486,7 @@ fn plan_badge(p: &Pal) -> El {
 }
 
 #[inline(never)]
-fn account_menu_body_head(p: &Pal) -> El {
+pub(super) fn account_menu_body_head(p: &Pal) -> El {
     col()
         .key("account-menu-body")
         .w_full()
@@ -505,8 +524,9 @@ fn account_item_opt(
     opt
 }
 
+/// The menu's accounts, then a rule and `actions` (Add account, Manage accounts).
 #[inline(never)]
-fn finish_account_menu(p: &Pal, surface: El, body: El, add_row: El, manage_row: El) -> El {
+pub(super) fn finish_account_menu(p: &Pal, surface: El, body: El, actions: Vec<El>) -> El {
     let body = body
         .child(
             el().key("account-sep")
@@ -515,8 +535,7 @@ fn finish_account_menu(p: &Pal, surface: El, body: El, add_row: El, manage_row: 
                 .px(4.0)
                 .child(pop::divider(p, "rule")),
         )
-        .child(add_row)
-        .child(manage_row);
+        .children(actions);
     surface.min_w(180.0).px(MENU.inset).child(body)
 }
 
@@ -547,28 +566,24 @@ fn account_menu_surface(
     let manage_opt = pop::Opt::new("account-manage", opencode_i18n::t!("dialog.model.account.manage"))
         .active(active == Some(count + 1));
     let manage_row = s.menu_option(p, manage_opt, count + 1, header_ops::AccountPick::Connect(true));
-    finish_account_menu(p, s.menu_surface(p), body, add_row, manage_row)
+    finish_account_menu(p, s.menu_surface(p), body, vec![add_row, manage_row])
 }
 
+/// Moves an account menu's lit row `step` through its `rows`; Go usage has its one.
 #[inline(never)]
-fn step_header_menu_arrow(menu: &mut HeaderMenu, accounts_len: usize, step: i64) {
-    match *menu {
-        HeaderMenu::Accounts { active } => {
-            let count = accounts_len + 2;
-            if count > 0 {
-                *menu = HeaderMenu::Accounts {
-                    active: Some(cycle(count, active, step)),
-                };
+fn step_header_menu_arrow(menu: &mut HeaderMenu, rows: usize, step: i64) {
+    match menu {
+        HeaderMenu::Accounts { active } | HeaderMenu::ProviderAccounts { active, .. } => {
+            if rows > 0 {
+                *active = Some(cycle(rows, *active, step));
             }
         }
-        HeaderMenu::GoUsage { .. } => {
-            *menu = HeaderMenu::GoUsage { active: Some(0) };
-        }
+        HeaderMenu::GoUsage { active } => *active = Some(0),
         HeaderMenu::Closed => {}
     }
 }
 
-/// Keyboard handling while an OpenCode header menu (Account switcher or Go usage popover) is open.
+/// Keyboard handling while a header menu (an Account switcher or the Go usage popover) is open.
 /// Escape closes only this menu, never the model picker underneath (`data-owns-escape=""`).
 pub(super) fn header_menu_key<S: PickerHost>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !s.pickers().header_menu.is_open() {
@@ -582,13 +597,13 @@ pub(super) fn header_menu_key<S: PickerHost>(s: &mut S, ev: &KeyEvent, tx: &mut 
         }
         Key::Down | Key::Up if ev.mods == Default::default() => {
             let step = if ev.key == Key::Down { 1 } else { -1 };
-            let accounts_len = match s.pickers().header_menu {
-                HeaderMenu::Accounts { .. } => {
-                    s.picker_workspace_header().map_or(0, |i| i.accounts.len())
-                }
+            // The OpenCode menu ends with Add account and Manage accounts.
+            let rows = match &s.pickers().header_menu {
+                HeaderMenu::Accounts { .. } => s.picker_workspace_header().map_or(0, |i| i.accounts.len()) + 2,
+                HeaderMenu::ProviderAccounts { integration, .. } => super::accounts::menu_len(s, integration),
                 _ => 0,
             };
-            step_header_menu_arrow(&mut s.pickers_mut().header_menu, accounts_len, step);
+            step_header_menu_arrow(&mut s.pickers_mut().header_menu, rows, step);
             true
         }
         Key::Enter if ev.mods == Default::default() => activate_lit_menu_item(s, tx),
@@ -647,15 +662,21 @@ fn activate_lit_menu_item<S: PickerHost>(s: &mut S, tx: &mut Tx) -> bool {
                 AccountMenuPick::Activate { id, label, changed } => {
                     dispatch_header_menu(s, HeaderMenuEvent::Close, tx);
                     if changed {
-                        s.picker_activate_account(&id, &label, tx);
+                        let name = opencode_i18n::t!("provider.connect.opencode.name");
+                        s.picker_activate_account(name, &id, &label, tx);
                     }
                 }
                 AccountMenuPick::Connect(manage) => {
                     s.pickers_mut().header_menu.close();
-                    s.picker_connect_opencode(manage, tx);
+                    s.picker_connect_integration(CONSOLE_INTEGRATION, manage, tx);
                 }
                 AccountMenuPick::None => {}
             }
+            true
+        }
+        HeaderMenu::ProviderAccounts { ref integration, active } => {
+            let integration = integration.clone();
+            super::accounts::activate_lit(s, &integration, active, tx);
             true
         }
     }

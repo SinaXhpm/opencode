@@ -18,7 +18,7 @@ use std::cell::RefCell;
 #[cfg(not(all(not(target_arch = "wasm32"), feature = "stories")))]
 use opencode_feature_switcher::RemoteSeed;
 use opencode_feature_switcher::{
-    FullTextRow, PaletteCommand, PaletteSetting, ProjectSwitcherHost, Scope, SessionMarks,
+    FullTextRow, PaletteAccount, PaletteCommand, PaletteSetting, ProjectSwitcherHost, Scope, SessionMarks,
     SessionSearch, SharedRemoteSeed, Switcher, SwitcherHost, SwitcherPalette, merge_restore_origin,
 };
 use rustc_hash::FxHashMap;
@@ -369,6 +369,8 @@ impl SwitcherHost for App {
             ft_rev,
             slot_ver(self, &crate::settings::SETTINGS_PAGES),
             Tracked::version(&self.fixture_run.fixture),
+            // The accounts rows read the integrations.
+            self.catalogs_stamp(),
         )
             .hash(&mut h);
         Some(h.finish())
@@ -385,6 +387,29 @@ impl SwitcherHost for App {
         if let Some(e) = crate::settings::search::find_by_id(self, id) {
             crate::settings::reveal_setting(self, e, tx);
         }
+    }
+
+    fn palette_accounts(&self) -> Vec<PaletteAccount> {
+        crate::pickers::account_groups(self)
+            .into_iter()
+            .flat_map(|g| {
+                // The active account comes first; it goes last, so the first row Enter picks switches.
+                let mut accounts = g.accounts;
+                accounts.rotate_left(1);
+                let active = accounts.len() - 1;
+                let provider = g.name;
+                accounts.into_iter().enumerate().map(move |(i, a)| PaletteAccount {
+                    active: i == active,
+                    id: a.id,
+                    label: a.label,
+                    provider: provider.clone(),
+                })
+            })
+            .collect()
+    }
+
+    fn switch_account(&mut self, provider: &str, id: &str, label: &str) {
+        self.activate_provider_account(provider, id, label);
     }
 
     fn side_tab_keys(&self, session_id: &str) -> Option<(Option<&str>, &[String])> {
@@ -428,6 +453,8 @@ impl SwitcherHost for App {
         // Queue dormant plugins whose `enabled`/`hidden` callbacks are not evaluated natively so
         // opening the palette never starts a plugin VM synchronously inside `input.on_key`.
         crate::plugin_host::dormant::want_kind(self, "commands", &["enabled", "hidden"]);
+        // A query can list saved accounts, which the integrations hold.
+        crate::pickers::want_account_groups(self);
         let restore = merge_restore_origin(self.kernel.slots.get(&crate::project_switcher::PROJECT_SWITCHER).restore_origin(), self.composer.focused, return_focus);
         self.close_picker(false);
         self.close_project_switcher(false);

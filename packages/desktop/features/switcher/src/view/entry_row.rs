@@ -74,7 +74,7 @@ fn entry_row_shell(
         Action::Project { server, .. } => (Some(s.session_avatar(p, project_of(s, server, &e.project), &e.title, false, false)), None),
         Action::NewSession { server, .. } => (Some(s.session_avatar(p, project_of(s, server, &e.project), &e.description, false, false)), None),
         Action::Command(_) => (None, command_keys(p, e, active)),
-        Action::File(_) | Action::Setting(_) => (None, None),
+        Action::File(_) | Action::Setting(_) | Action::Account { .. } => (None, None),
     };
     let found_snippet = snippet(e, sq, fulltext);
     let unhide_w = unhide.as_ref().map_or(0.0, |(_, uw)| uw + 8.0);

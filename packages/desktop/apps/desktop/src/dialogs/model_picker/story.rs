@@ -171,6 +171,54 @@ fn seed_free_group_catalog(s: &mut App) {
     );
 }
 
+/// Claude Agent with two logins and OpenAI with two ChatGPT sign-ins, so each of their sections
+/// has an account switcher, and Google with one API key, whose section has none.
+fn seed_accounts_catalog(s: &mut App) {
+    use crate::connect::catalog::ProviderInfo;
+    use opencode_kit::integration::{Connection, Integration};
+
+    crate::open_scene(s);
+    s.finish_stream();
+    let efforts = serde_json::json!([{"id": "low"}, {"id": "high"}]);
+    let model = |id: &str, provider: &str, name: &str| {
+        serde_json::json!({"id": id, "providerID": provider, "name": name, "variants": efforts, "cost": [{"input": 3.0}]})
+    };
+    let models = serde_json::json!([
+        model("opus", "claude-agent", "Claude Opus 4.6"),
+        model("sonnet", "claude-agent", "Claude Sonnet 4.6"),
+        model("gpt-5.5", "openai", "GPT-5.5"),
+        model("gpt-5.5-mini", "openai", "GPT-5.5 Mini"),
+        model("gemini", "google", "Gemini 3.1 Pro"),
+    ]);
+    let providers = [("claude-agent", "Claude Agent"), ("openai", "OpenAI"), ("google", "Google")];
+    let listed: Vec<serde_json::Value> =
+        providers.iter().map(|(id, name)| serde_json::json!({ "id": id, "name": name, "integrationID": id })).collect();
+    s.composer_ext.pickers.load_live(&models, &serde_json::json!([{"id": "build"}]));
+    s.composer_ext.pickers.load_providers(&serde_json::Value::Array(listed));
+    s.composer_ext.pickers.prefs = Default::default();
+    s.composer.focused = false;
+    let account = |id: &str, label: &str, method: &str| Connection {
+        credential: true,
+        id: id.into(),
+        label: label.into(),
+        method: method.into(),
+        status: None,
+        identity: None,
+    };
+    let integration = |id: &str, name: &str, connections| Integration { id: id.into(), name: name.into(), connections, ..Default::default() };
+    s.seed_catalogs(
+        vec![
+            integration("claude-agent", "Claude Agent", vec![account("cred-work", "Work", "external"), account("cred-home", "Personal", "external")]),
+            integration("openai", "OpenAI", vec![account("cred-b", "b@example.com", "oauth"), account("cred-a", "a@example.com", "oauth")]),
+            integration("google", "Google", vec![account("cred-key", "Google", "key")]),
+        ],
+        providers
+            .iter()
+            .map(|(id, name)| ProviderInfo { id: (*id).into(), name: (*name).into(), integration: Some((*id).into()) })
+            .collect(),
+    );
+}
+
 rune_register::register!(crate::stories::STORY_LIST: Story = [
     Story::composer("Pickers/Model picker", KEYS).variants(VARIANTS),
 ]);
@@ -187,5 +235,27 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
     ("settings-models-free-group", |s| {
         seed_free_group_catalog(s);
         s.open_settings_at(opencode_feature_settings::pages::Page::Models);
+    }),
+    ("model-picker-accounts", |s| {
+        seed_accounts_catalog(s);
+        s.open_picker(Kind::Model);
+    }),
+    ("model-picker-accounts-menu", |s| {
+        seed_accounts_catalog(s);
+        s.open_picker(Kind::Model);
+        s.composer_ext.pickers.header_menu =
+            crate::pickers::workspace::HeaderMenu::ProviderAccounts { integration: "claude-agent".into(), active: None };
+    }),
+    // A provider's own model list is the full dialog, whose section header switches the same way.
+    ("model-dialog-accounts", |s| {
+        seed_accounts_catalog(s);
+        crate::pickers::PickerHost::open_model_picker_for_provider(s, "claude-agent", &mut rune::Tx::default());
+    }),
+    ("palette-accounts", |s| {
+        seed_accounts_catalog(s);
+        s.open_switcher();
+        let sw = s.kernel.slots.get_mut(&crate::switcher::SWITCHER);
+        sw.search = rune::TextEdit::new("account");
+        sw.search.focused = true;
     }),
 ]);

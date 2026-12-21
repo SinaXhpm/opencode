@@ -59,6 +59,7 @@ fn list_section_inner(
     max_h: f32,
     render_row: &dyn Fn(RowRenderArgs<'_>) -> El,
     wire_dismiss: &dyn Fn(El) -> El,
+    account_trigger: &dyn Fn(&str) -> Option<El>,
 ) -> El {
     let (_, speed_rest) = speed_query(query);
     let highlight_q = if speed_rest.is_empty() {
@@ -167,9 +168,12 @@ fn list_section_inner(
                     }
                     y += PRESET_ROW_H;
                 }
-                Entry::Heading { label } => {
+                Entry::Heading { label, integration } => {
                     body = flush_gap(body, &mut skipped);
                     let h = heading_height(idx);
+                    // A provider with several saved accounts shows the active one, to switch. The
+                    // button's 20 pt row centres its words 3 pt above the heading's 14 pt line.
+                    let trigger = integration.as_deref().and_then(account_trigger).map(|t| t.mb(-3.0));
                     body = body.child(
                         row()
                             .key(heading_key(label))
@@ -177,6 +181,7 @@ fn list_section_inner(
                             .h(h)
                             .px(8.0)
                             .pb(7.0)
+                            .gap(6.0)
                             .items_end()
                             .child(
                                 text(label.clone())
@@ -185,7 +190,8 @@ fn list_section_inner(
                                     .truncate_fade()
                                     .shrink()
                                     .min_w(0.0),
-                            ),
+                            )
+                            .children(trigger),
                     );
                     y += h;
                 }
@@ -321,6 +327,7 @@ pub(super) fn list_section<S: PickerHost>(
 ) -> El {
     let pk = s.pickers();
     let numbers = s.picker_number_hints() && !pk.preset_menu.drag.engaged();
+    let account_groups = s.picker_account_groups();
     list_section_inner(
         p,
         pk,
@@ -349,6 +356,10 @@ pub(super) fn list_section<S: PickerHost>(
                 tx.instant();
                 s.pickers_mut().presets_store.note_speeds();
             })
+        },
+        &|integration| {
+            let info = account_groups.iter().find(|g| g.integration == integration)?;
+            Some(crate::accounts::trigger(s, p, info, None))
         },
     )
 }

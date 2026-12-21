@@ -197,11 +197,7 @@ impl PickerHost for App {
     }
     fn picker_workspace_header(&self) -> Option<WorkspaceHeaderInfo> {
         let group = opencode_pickers::workspace::console_provider_group(&self.composer_ext.pickers)?;
-        let dir = match &*self.route {
-            Route::Session { id, .. } => self.session_untracked(id).map(|s| s.directory.as_str()).filter(|d| !d.is_empty()),
-            _ => Some(self.draft_dir()).filter(|d| !d.is_empty()),
-        };
-        let creds = self.integrations(dir)?.iter().find(|i| i.id == CONSOLE_INTEGRATION)?.accounts();
+        let creds = self.integrations(picker_dir(self))?.iter().find(|i| i.id == CONSOLE_INTEGRATION)?.accounts();
         let active = creds.first()?;
         let workspace = active.label.clone();
         let accounts = if active.method == "oauth" {
@@ -220,15 +216,19 @@ impl PickerHost for App {
             go_usage: rune::Tracked::untracked(&self.plugins).go_usage(),
         })
     }
-    fn picker_activate_account(&mut self, account_id: &str, label: &str, _tx: &mut Tx) {
-        self.activate_provider_account(opencode_i18n::t!("provider.connect.opencode.name"), account_id, label);
+    fn picker_account_groups(&self) -> Vec<ProviderAccounts> {
+        // OpenCode's accounts have the workspace header (`picker_workspace_header`).
+        account_groups(self).into_iter().filter(|g| g.integration != CONSOLE_INTEGRATION).collect()
     }
-    fn picker_connect_opencode(&mut self, accounts: bool, tx: &mut Tx) {
+    fn picker_activate_account(&mut self, provider: &str, account_id: &str, label: &str, _tx: &mut Tx) {
+        self.activate_provider_account(provider, account_id, label);
+    }
+    fn picker_connect_integration(&mut self, integration: &str, accounts: bool, tx: &mut Tx) {
         self.close_picker(false);
         if accounts {
-            self.open_connect_accounts(CONSOLE_INTEGRATION, false, tx);
+            self.open_connect_accounts(integration, false, tx);
         } else {
-            self.open_connect(Some(CONSOLE_INTEGRATION), false, tx);
+            self.open_connect(Some(integration), false, tx);
         }
     }
     fn picker_view_usage(&mut self, tx: &mut Tx) {
@@ -652,6 +652,46 @@ impl App {
     pub fn draft_project(&self) -> Option<&opencode_kit::model::Project> {
         self.project_at(self.draft_dir())
     }
+}
+
+/// The folder whose integrations the model picker's headers show: the open session's, or the
+/// draft's.
+fn picker_dir(s: &App) -> Option<&str> {
+    match &*s.route {
+        Route::Session { id, .. } => s.session_untracked(id).map(|s| s.directory.as_str()).filter(|d| !d.is_empty()),
+        _ => Some(s.draft_dir()).filter(|d| !d.is_empty()),
+    }
+}
+
+/// Asks for the integrations [`account_groups`] reads when this window has none for the folder.
+pub(crate) fn want_account_groups(s: &mut App) {
+    if s.integrations(picker_dir(s)).is_none() {
+        crate::connect::picker_reads::refresh_if_stale(
+            s,
+            &[crate::connect::PickerList::Integrations],
+            PICKER_MISSING_RETRY_COOLDOWN,
+        );
+    }
+}
+
+/// Every integration with more than one saved account, each with its active account first, so
+/// the model picker and the command palette can switch between them. An MCP server's sign-in is
+/// no model account.
+pub(crate) fn account_groups(s: &App) -> Vec<ProviderAccounts> {
+    let Some(integrations) = s.integrations(picker_dir(s)) else { return Vec::new() };
+    integrations
+        .iter()
+        .filter(|i| i.source.as_deref() != Some("mcp"))
+        .filter_map(|i| {
+            let accounts = i.accounts();
+            (accounts.len() > 1).then(|| ProviderAccounts {
+                integration: i.id.clone(),
+                name: i.name.clone(),
+                accounts: accounts.iter().map(|c| WorkspaceAccount { id: c.id.clone(), label: c.label.clone() }).collect(),
+                can_add: i.identity_account().is_none(),
+            })
+        })
+        .collect()
 }
 
 pub(crate) mod saved;

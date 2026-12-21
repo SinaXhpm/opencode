@@ -107,7 +107,7 @@ pub(super) fn entries<'a>(
         if rows.is_empty() {
             return;
         }
-        out.push(Entry::Heading { label: label.to_owned() });
+        out.push(Entry::Heading { label: label.to_owned(), integration: None });
         for (row, host) in rows.into_iter().zip(hosts) {
             out.push(Entry::Row { row, number: None, host: host.clone() });
         }

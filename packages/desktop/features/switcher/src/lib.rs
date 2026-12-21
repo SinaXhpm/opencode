@@ -117,6 +117,17 @@ pub struct PaletteSetting {
     pub where_: String,
 }
 
+/// One saved account of an integration with several, offered by the host to switch to.
+#[derive(Clone, Debug)]
+pub struct PaletteAccount {
+    pub id: String,
+    pub label: String,
+    /// The integration's name.
+    pub provider: String,
+    /// Whether it is the integration's active account.
+    pub active: bool,
+}
+
 /// One full-text search hit supplied by the host for the palette surface.
 #[derive(Clone, Debug)]
 pub struct FullTextRow {
@@ -233,6 +244,11 @@ pub trait SwitcherHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
     /// Non-entity, non-shortcut settings search entries matching `query`.
     fn palette_settings(&self, _query: &str) -> Vec<PaletteSetting> { Vec::new() }
     fn reveal_setting(&mut self, _id: &str, _tx: &mut Tx) {}
+    /// The saved accounts of every integration with more than one.
+    fn palette_accounts(&self) -> Vec<PaletteAccount> { Vec::new() }
+    /// Makes account `id` its integration's active one; `provider` and `label` name them in the
+    /// confirmation.
+    fn switch_account(&mut self, _provider: &str, _id: &str, _label: &str) {}
 
     // Workspace files
     /// Active tab key and all open side-panel tab keys for `session_id`.

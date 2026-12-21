@@ -285,6 +285,15 @@ pub fn run_action(host: &mut dyn SwitcherHost, action: Action, tx: &mut Tx) {
         Action::Setting(id) => {
             host.reveal_setting(&id, tx);
         }
+        // The switch happens in place, so the keyboard goes back where it was, as after a command.
+        Action::Account { provider, id, label } => {
+            host.switch_account(&provider, &id, &label);
+            if back {
+                tx.return_focus("prompt", tx.focus_visible());
+            } else if let Some(key) = back_focus {
+                tx.return_focus(key, tx.focus_visible());
+            }
+        }
     }
 }
 

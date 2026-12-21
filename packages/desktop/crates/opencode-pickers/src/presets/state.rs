@@ -103,6 +103,9 @@ pub enum Entry<'a> {
     },
     Heading {
         label: String,
+        /// The integration a provider's own group pays through, whose accounts its heading can
+        /// switch between; none for Favorites, Recent and the OpenCode, Go and free groups.
+        integration: Option<String>,
     },
     Moved,
     Found {
@@ -437,8 +440,12 @@ pub(super) fn group_rows<'a>(pk: &Pickers, rows: Vec<Row<'a>>) -> Vec<Entry<'a>>
     let mut out = Vec::with_capacity(total + groups.len());
     for (group, _, mixed) in groups {
         if let Some(first) = group.first() {
+            // A provider's own group is keyed by its id; OpenCode's, Go's and the free one are not.
+            let model = first.model;
+            let own = model_account_str(pk, model) == model.provider();
             out.push(Entry::Heading {
-                label: model_account_name(pk, first.model),
+                label: model_account_name(pk, model),
+                integration: own.then(|| integration_of(pk, model).unwrap_or(model.provider()).to_owned()),
             });
         }
         for row in group {

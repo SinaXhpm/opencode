@@ -717,6 +717,8 @@
   "rune.office.engine.unavailable": "Office viewer unavailable",
   "rune.office.engine.retry": "Retry",
   "rune.office.engine.opening": "Opening document…",
+  "rune.palette.account.active": "{{provider}} · Active",
+  "rune.palette.account.switch": "Switch account",
   "rune.permission.allowAutomation": "Allow automation",
   "rune.permission.automation": "Allow this automation to use {{action}}?",
   "rune.permission.automationRead": "Allow this automation to read files?",

@@ -50,6 +50,9 @@ pub enum Action {
     File(String),
     /// A Settings row or page, by its settings search id (`settings/palette.ts`).
     Setting(String),
+    /// A saved account to switch its integration to; `provider` and `label` name them in the
+    /// confirmation.
+    Account { provider: String, id: String, label: String },
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -251,7 +254,7 @@ fn matches_lower(e: &Entry, q: &str) -> bool {
     }
     let (id, group) = match &e.action {
         Action::Session(id) | Action::RemoteSession { id, .. } => (id.as_str(), ""),
-        Action::Command(_) | Action::Setting(_) => ("", e.group),
+        Action::Command(_) | Action::Setting(_) | Action::Account { .. } => ("", e.group),
         Action::File(path) => (path.as_str(), e.group),
         Action::Project { .. } | Action::NewSession { .. } => ("", ""),
     };
@@ -273,10 +276,10 @@ pub fn matches(e: &Entry, q: &str) -> bool {
 
 /// `rankCommandPaletteEntries`: commands lead, then projects, sessions (those whose title holds
 /// `q` ahead of those only their messages or a looser match found, then open tabs first, then
-/// the newest), settings and files.
+/// the newest), settings and files. Accounts follow the commands, as what they do is switch.
 pub fn rank(entries: Vec<Entry>, q: &str) -> Vec<Entry> {
     let kind = |e: &Entry| match e.action {
-        Action::Command(_) => 0u8,
+        Action::Command(_) | Action::Account { .. } => 0u8,
         Action::Project { .. } | Action::NewSession { .. } => 1,
         Action::Session(_) | Action::RemoteSession { .. } => 2,
         Action::Setting(_) => 3,
@@ -509,6 +512,7 @@ pub(crate) fn matches_for(host: &dyn SwitcherHost, q: &str) -> Vec<Entry> {
             .iter()
             .filter(|c| c.id != COMMAND_SEARCH_ID && (match_all || query.matches(&c.title) || query.matches(&c.description)))
             .map(command)
+            .chain(account_entries(host, &lower_query(trimmed)))
             .collect();
     }
     // The unified dialog's Projects tab: projects alone, their sessions have a tab of their own.
@@ -563,11 +567,35 @@ pub(crate) fn matches_for(host: &dyn SwitcherHost, q: &str) -> Vec<Entry> {
         .filter(|c| match_all_commands || query.matches(&c.title) || query.matches(&c.description))
         .map(command)
         .chain(quick_open::projects(host, q).into_iter().take(if host.unified_search() { RECENT } else { 0 }))
+        .chain(account_entries(host, &q_lower))
         .chain(all_sessions)
         .chain(settings_entries(host, q, &q_lower))
         .chain(found_files(host, q))
         .collect();
     rank(found, q)
+}
+
+/// Saved accounts to switch to, under Accounts, for a typed query: those whose account or
+/// integration holds it, or all of them for a query within "Accounts" or "Switch account".
+fn account_entries(host: &dyn SwitcherHost, value: &str) -> Vec<Entry> {
+    if value.is_empty() {
+        return Vec::new();
+    }
+    let group = opencode_i18n::t!("settings.providers.account.group");
+    let every = contains_fold(group, value) || contains_fold(opencode_i18n::t!("rune.palette.account.switch"), value);
+    host.palette_accounts()
+        .into_iter()
+        .filter(|a| every || contains_fold(&a.label, value) || contains_fold(&a.provider, value))
+        .map(|a| {
+            let description = if a.active {
+                opencode_i18n::t!("rune.palette.account.active", provider = a.provider.as_str())
+            } else {
+                a.provider.clone()
+            };
+            let key = format!("account:{}", a.id);
+            row(key, Action::Account { provider: a.provider, id: a.id, label: a.label.clone() }, a.label, description, group)
+        })
+        .collect()
 }
 
 /// `sessions` and every other server's matches: those whose title holds `q` first, then newest

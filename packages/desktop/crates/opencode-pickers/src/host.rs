@@ -180,11 +180,15 @@ pub trait PickerHost: Sized + 'static {
     /// OpenCode workspace header data (active sign-in accounts, Go badge, Go usage meter) for the
     /// model picker (`opencode#66848`, `opencode#66849`).
     fn picker_workspace_header(&self) -> Option<super::WorkspaceHeaderInfo> { None }
-    /// Switches the active OpenCode account from the model picker's account menu (`opencode#66848`).
-    fn picker_activate_account(&mut self, _account_id: &str, _label: &str, _tx: &mut Tx) {}
-    /// Opens Connect for OpenCode from the model picker (`accounts == false`: Add account;
-    /// `accounts == true`: Manage accounts, `opencode#66848`).
-    fn picker_connect_opencode(&mut self, _accounts: bool, _tx: &mut Tx) {}
+    /// The integrations other than OpenCode that hold more than one saved account, each with the
+    /// active account first, for the account switcher in their providers' section headers.
+    fn picker_account_groups(&self) -> Vec<super::ProviderAccounts> { Vec::new() }
+    /// Switches the active account from a model picker account menu (`opencode#66848`);
+    /// `provider` names the integration in the confirmation.
+    fn picker_activate_account(&mut self, _provider: &str, _account_id: &str, _label: &str, _tx: &mut Tx) {}
+    /// Opens Connect for `integration` from a model picker account menu (`accounts == false`:
+    /// Add account; `accounts == true`: Manage accounts, `opencode#66848`).
+    fn picker_connect_integration(&mut self, _integration: &str, _accounts: bool, _tx: &mut Tx) {}
     /// Opens the Usage dialog from the Go usage meter popover (`opencode#66849`).
     fn picker_view_usage(&mut self, _tx: &mut Tx) {}
     /// Current wall-clock timestamp in Unix milliseconds (for formatting Go usage reset countdowns).

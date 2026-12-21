@@ -23,7 +23,7 @@ use rune::{El, Icon, Span, Spring, Transition, Tx, col, el, icon, rich, row, tex
 use rune_theme_opencode::icons as ic;
 use rustc_hash::FxHasher;
 
-use super::{FAVORITES, FREE, Item, Kind, ModelAction, PickerHost, WorkspaceRole, flyout, hover, workspace};
+use super::{FAVORITES, FREE, Item, Kind, ModelAction, PickerHost, WorkspaceRole, accounts, flyout, hover, workspace};
 
 /// `<Dialog size="large" fit>` (`select-dialog.tsx`): the large size, 32 short of a narrower window
 /// and 96 short of a shorter one (the scrim's padding). It fits its rows up to the size's
@@ -261,6 +261,7 @@ fn list<S: PickerHost>(s: &S, p: &Pal) -> El {
     let active = s.picker_active();
     let selected = pk.standard_key(&s.picker_current(Kind::Model));
     let ws_header = s.picker_workspace_header();
+    let account_groups = s.picker_account_groups();
     let flyout_model = pk.hover.flyout_model();
     let max_vp_h = (SIZE.height(f32::INFINITY) - (pop::SEARCH_H + 2.0 * LIST.inset + 1.0)).max(240.0);
     let total_h = exact_list_height(&items, ws_header.is_some());
@@ -273,25 +274,32 @@ fn list<S: PickerHost>(s: &S, p: &Pal) -> El {
     }
     let mut group = "";
     for item in &items {
-        let mut is_first_in_group = false;
+        // The first row of a section whose header has an account switcher stays built, so focus
+        // on the switcher can scroll to it.
+        let mut switcher_section = false;
         if item.group != group {
             let heading = if item.heading.is_empty() { item.group.as_str() } else { item.heading.as_str() };
             let key = format!("group-{}", item.group);
+            let first_row_key = || Some(format!("option-{}", item.key));
             if item.workspace == Some(WorkspaceRole::Lead)
                 && let Some(info) = ws_header.as_ref()
             {
-                let first_row_key = Some(format!("option-{}", item.key));
                 let h = workspace::lead_header_height(item);
-                list.custom_header(p, key, workspace::lead_header(s, p, info, item, first_row_key), h);
+                list.custom_header(p, key, workspace::lead_header(s, p, info, item, first_row_key()), h);
+                switcher_section = true;
+            } else if item.workspace.is_none()
+                && let Some(info) = accounts::for_group(pk, &account_groups, &item.group)
+            {
+                list.custom_header(p, key, accounts::header(s, p, info, heading, first_row_key()), pop::HEADER_H);
+                switcher_section = true;
             } else {
                 list.header(p, key, heading);
             }
             group = &item.group;
-            is_first_in_group = true;
         }
         let lit = active.as_deref() == Some(item.key.as_str());
         let has_flyout = flyout_model == Some(item.key.as_str());
-        let pin = has_flyout || (is_first_in_group && ws_header.is_some() && item.workspace == Some(WorkspaceRole::Lead));
+        let pin = has_flyout || switcher_section;
         let is_selected = item.key == selected;
         let query = &pk.search.text;
         list.option_lazy(lit, pin, || memo_model_row(s, p, item, lit, is_selected, query, has_flyout));

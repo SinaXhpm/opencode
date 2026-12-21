@@ -106,7 +106,8 @@ fn picker_ime_ops(s: &mut dyn ops::HostOps, ime: &Ime, tx: &mut Tx) -> bool {
 fn picker_keys_ops(s: &mut dyn ops::HostOps, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if let Some(open) = s.pickers().open() {
         if open == Kind::Model && s.picker_uses_presets() {
-            return s.preset_key(ev, tx);
+            // A heading's account menu, while open, takes the keys before the list.
+            return s.header_menu_key(ev, tx) || s.preset_key(ev, tx);
         }
         if open == Kind::Model && s.header_menu_key(ev, tx) { return true; }
         let in_drawer = open == Kind::Model && s.picker_uses_drawer(Kind::Model);
