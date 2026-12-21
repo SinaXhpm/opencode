@@ -976,6 +976,9 @@ pub fn integration_connect_key(input: &IntegrationConnectKeyInput) -> Call<()> {
     if let Some(value) = &input.label {
         call.field("label", value);
     }
+    if let Some(value) = &input.experimental {
+        call.field("experimental", value);
+    }
     call
 }
 
@@ -994,6 +997,9 @@ pub fn integration_connect_external(input: &IntegrationConnectExternalInput) -> 
     if let Some(value) = &input.label {
         call.field("label", value);
     }
+    if let Some(value) = &input.experimental {
+        call.field("experimental", value);
+    }
     call
 }
 
@@ -1011,6 +1017,9 @@ pub fn integration_oauth_connect(input: &IntegrationOauthConnectInput) -> Call<I
     }
     if let Some(value) = &input.label {
         call.field("label", value);
+    }
+    if let Some(value) = &input.experimental {
+        call.field("experimental", value);
     }
     call
 }
@@ -1243,6 +1252,9 @@ pub fn credential_create(input: &CredentialCreateInput) -> Call<CredentialCreate
     if let Some(value) = &input.activate {
         call.field("activate", value);
     }
+    if let Some(value) = &input.experimental {
+        call.field("experimental", value);
+    }
     call
 }
 
@@ -1251,7 +1263,12 @@ pub fn credential_update(input: &CredentialUpdateInput) -> Call<()> {
     let mut call = Call::new("PATCH", String::new(), Reply::Empty, 204, &[400, 401]);
     call.path = format!("/api/credential/{}", call.param(&input.credential_id));
     call.object();
-    call.field("label", &input.label);
+    if let Some(value) = &input.label {
+        call.field("label", value);
+    }
+    if let Some(value) = &input.experimental {
+        call.field("experimental", value);
+    }
     call
 }
 
@@ -2304,6 +2321,27 @@ pub fn experimental_space_reset() -> Call<()> {
     Call::new("POST", "/api/experimental/space/reset".to_owned(), Reply::Empty, 204, &[400, 401])
 }
 
+/// `GET /api/experimental/telegram` (`telegram.get`)
+pub fn experimental_telegram_get() -> Call<ExperimentalTelegramGetOutput> {
+    Call::new("GET", "/api/experimental/telegram".to_owned(), Reply::Data, 200, &[400, 401, 403])
+}
+
+/// `PATCH /api/experimental/telegram` (`telegram.update`)
+pub fn experimental_telegram_update(input: &ExperimentalTelegramUpdateInput) -> Call<ExperimentalTelegramUpdateOutput> {
+    let mut call = Call::new("PATCH", "/api/experimental/telegram".to_owned(), Reply::Data, 200, &[400, 401, 403]);
+    call.object();
+    if let Some(value) = &input.enabled {
+        call.field("enabled", value);
+    }
+    if let Some(value) = &input.token {
+        call.field("token", value);
+    }
+    if let Some(value) = &input.group_id {
+        call.field("groupID", value);
+    }
+    call
+}
+
 /// `POST /api/experimental/location/scratch` (`location.scratch`)
 pub fn experimental_location_scratch() -> Call<ExperimentalLocationScratchOutput> {
     Call::new("POST", "/api/experimental/location/scratch".to_owned(), Reply::Json, 200, &[400, 401, 403, 404, 503])
@@ -3102,6 +3140,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 key: field(input, "key")?,
                 answer: field(input, "answer")?,
                 label: field(input, "label")?,
+                experimental: field(input, "experimental")?,
             })
             .cast())
         })()),
@@ -3112,6 +3151,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 method_id: field(input, "methodID")?,
                 answer: field(input, "answer")?,
                 label: field(input, "label")?,
+                experimental: field(input, "experimental")?,
             })
             .cast())
         })()),
@@ -3122,6 +3162,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 method_id: field(input, "methodID")?,
                 answer: field(input, "answer")?,
                 label: field(input, "label")?,
+                experimental: field(input, "experimental")?,
             })
             .cast())
         })()),
@@ -3253,6 +3294,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 label: field(input, "label")?,
                 value: field(input, "value")?,
                 activate: field(input, "activate")?,
+                experimental: field(input, "experimental")?,
             })
             .cast())
         })()),
@@ -3260,6 +3302,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             Ok(credential_update(&CredentialUpdateInput {
                 credential_id: field(input, "credentialID")?,
                 label: field(input, "label")?,
+                experimental: field(input, "experimental")?,
             })
             .cast())
         })()),
@@ -3792,6 +3835,15 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             .cast())
         })()),
         "experimental.space.reset" => Some((|| Ok(experimental_space_reset().cast()))()),
+        "experimental.telegram.get" => Some((|| Ok(experimental_telegram_get().cast()))()),
+        "experimental.telegram.update" => Some((|| {
+            Ok(experimental_telegram_update(&ExperimentalTelegramUpdateInput {
+                enabled: field(input, "enabled")?,
+                token: field(input, "token")?,
+                group_id: field(input, "groupID")?,
+            })
+            .cast())
+        })()),
         "experimental.location.scratch" => Some((|| Ok(experimental_location_scratch().cast()))()),
         "shell.list" => Some((|| Ok(shell_list(&ShellListInput { location: field(input, "location")? }).cast()))()),
         "shell.create" => Some((|| {

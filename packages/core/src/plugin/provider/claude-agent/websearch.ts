@@ -37,11 +37,8 @@ const search = Effect.fn("ClaudeWebSearchProvider.search")(function* (
   const executable = io.which()
   if (!executable) return yield* Effect.fail(new Error("Install Claude Code and run `claude auth login` first"))
   const provider = Option.getOrUndefined(yield* ctx.provider.get({ providerID: ClaudeProvider.ID }).pipe(Effect.option))
-  const connection = ClaudeQueryOptions.connectionEnv({
-    settings: provider?.data.settings,
-    headers: provider?.data.headers,
-    body: provider?.data.body,
-  })
+  // The search runs as the active account, so through its proxy, as its chats do.
+  const connection = yield* ClaudeProvider.connection(ctx)
   // Chats move to the next account folder when a plan limit refuses them, and the search follows them there
   const last = yield* ctx.storage.get(ClaudeAccounts.LAST)
   const dir = ClaudeQueryOptions.configDirs(provider?.data.settings?.configDir).find((dir) => dir === last)

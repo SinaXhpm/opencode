@@ -247,6 +247,14 @@ impl Client {
         ()
     );
     endpoint!(
+        " `GET /api/experimental/telegram` (`telegram.get`)",
+        experimental_telegram_get,
+        experimental_telegram_get_call,
+        data,
+        ExperimentalTelegramGetOutput
+    );
+    endpoint!(" `PATCH /api/experimental/telegram` (`telegram.update`)", experimental_telegram_update, experimental_telegram_update_call, data, ExperimentalTelegramUpdateOutput, input: ExperimentalTelegramUpdateInput);
+    endpoint!(
         " `POST /api/experimental/location/scratch` (`location.scratch`)",
         experimental_location_scratch,
         experimental_location_scratch_call,

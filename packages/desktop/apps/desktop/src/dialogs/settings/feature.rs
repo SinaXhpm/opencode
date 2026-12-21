@@ -3,8 +3,8 @@
 
 use super::{SETTINGS_PAGES, SETTINGS_SCREEN};
 use opencode_feature_settings::{
-    ABOUT_NOTICES_OVERLAY_ID, GO_USAGE_OVERLAY_ID, OVERLAY_ID, PROVIDER_REMOVAL_OVERLAY_ID, Scheme, Settings,
-    THEME_PICKER_OVERLAY_ID, WORKTREE_DELETE_OVERLAY_ID, change_settings, pages, set_fold_user, set_scheme,
+    ABOUT_NOTICES_OVERLAY_ID, ACCOUNT_BACKUP_OVERLAY_ID, GO_USAGE_OVERLAY_ID, OVERLAY_ID, PROVIDER_REMOVAL_OVERLAY_ID, Scheme,
+    Settings, THEME_PICKER_OVERLAY_ID, WORKTREE_DELETE_OVERLAY_ID, change_settings, pages, set_fold_user, set_scheme,
     set_show_agent,
 };
 use opencode_kernel::{CommandEntry, Feature, KernelBuilder, OverlayRegistration};
@@ -323,6 +323,14 @@ impl Feature<App> for SettingsFeature {
                 })
                 .above("dialog.servers")
                 .with_dismiss(|s, tx| split::dismiss_overlay(s, tx, SettingsOverlay::ProviderRemoval)),
+        );
+        builder.register_overlay(
+            OverlayRegistration::<App>::new(ACCOUNT_BACKUP_OVERLAY_ID)
+                .with_render(crate::overlays::layer::ELEVATED_DIALOG, |s, cx| {
+                    split::render_overlay(s, cx, SettingsOverlay::AccountBackup)
+                })
+                .above("dialog.servers")
+                .with_dismiss(|s, tx| split::dismiss_overlay(s, tx, SettingsOverlay::AccountBackup)),
         );
         use crate::tick::stage;
         builder.schedule(stage::INGEST_LOCAL, "settings.split", |s, _, tx| split::poll(s, tx));

@@ -1,0 +1,80 @@
+---
+title: Telegram
+description: Control your OpenCode chats from a Telegram group through a bot, with prompts, questions and permission requests.
+---
+
+Connect a bot to a Telegram group to work with your chats away from the computer. The background service runs the bot, so
+it needs no public address and works with no OpenCode window open.
+
+<Callout type="warning">
+  Telegram remote control is experimental and may change in any release. It's on in development builds; in releases,
+  start the server with `OPENCODE_FLAGS=telegram`.
+</Callout>
+
+```bash
+opencode service set env OPENCODE_FLAGS telegram
+opencode service start
+```
+
+<Callout type="warning">
+  Everyone in the group can prompt the agent and allow permissions, which includes running commands on your computer.
+  Use a private group with only people you trust. What the bot posts, such as answers, commands and diffs, passes
+  through Telegram.
+</Callout>
+
+## Connect
+
+1. In Telegram, send `/newbot` to [@BotFather](https://t.me/BotFather) and copy the token it answers with.
+2. In the desktop app, open **Settings › Telegram** and save the token.
+3. Add the bot to your group and make it an admin.
+4. Send `/id` in the group, and save the number it answers with as the group ID.
+
+You can change the token or the group at any time; the bot reconnects at once. Without the desktop app, set both through the
+API:
+
+```bash
+opencode api PATCH /api/experimental/telegram --data '{ "enabled": true, "token": "<token>", "groupID": "<group-id>" }'
+```
+
+A bot that isn't an admin only sees commands and replies to its own messages, unless you turn off its privacy mode in
+@BotFather.
+
+## Use
+
+Write a message to prompt the agent, with a photo or a file if you like. The bot reacts with 👀 once the chat has it and
+replies when the turn is done.
+
+| Send              | What happens                                             |
+| ----------------- | -------------------------------------------------------- |
+| `/chats [words]`  | Lists recent chats, or finds some, to open one           |
+| `/new [prompt]`   | Starts a chat in a project you pick                      |
+| `/stop`           | Stops what the agent is doing in this chat               |
+| `/help`           | Shows how the bot works                                  |
+| Any other command | Runs that OpenCode [command](/commands), such as `/init` |
+
+Messages go to the chat you used last. Reply to one of the bot's messages to write in that chat instead.
+
+### Questions and permissions
+
+Questions and permission requests arrive with buttons. You can also reply in words:
+
+- A reply to a question is your own answer.
+- A reply to a permission request rejects it and tells the agent what to do instead.
+
+Answering in OpenCode settles the message in Telegram too, and the other way around.
+
+### Topics
+
+Turn on **Topics** in the group's settings and let the bot manage them. Each chat then has a topic of its own, and writing in
+a new topic, or in General, starts a new chat.
+
+## Network
+
+The bot connects to `api.telegram.org`. Where that is blocked, set a [proxy](/network) for the background service:
+
+```bash
+opencode service set env HTTPS_PROXY http://proxy.example.com:8080
+opencode service start
+```
+
+One server can hold a bot at a time. Create another bot for OpenCode on a second computer.

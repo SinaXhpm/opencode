@@ -1,3 +1,4 @@
+import { CredentialKey } from "@opencode/core/credential/key"
 import { Database } from "@opencode/core/database/database"
 import { ModelsDev } from "@opencode/core/models-dev"
 import { PersistentPty } from "@opencode/core/persistent-pty"
@@ -14,6 +15,8 @@ export const AppOptions = Schema.Struct({
     }),
   ),
   database: Schema.optional(Database.Options),
+  /** How saved credentials are protected at rest; see `CredentialKey.Options`. */
+  credentials: Schema.optional(CredentialKey.Options),
   pty: Schema.optional(PersistentPty.Options),
   events: Schema.optional(
     Schema.Struct({

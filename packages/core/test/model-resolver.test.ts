@@ -420,6 +420,76 @@ describe("ModelResolver", () => {
     ),
   )
 
+  it.effect("sends a proxied account's requests through its proxy, over HTTP", () => {
+    const seen: string[] = []
+    // The proxy answers for the target, which is never reached.
+    const proxy = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request) => {
+        seen.push(`${request.method} ${request.url}`)
+        return new Response("from the proxy")
+      },
+    })
+    const selected = model("@opencode/ai/providers/openai", {
+      providerID: Provider.ID.openai,
+      settings: { baseURL: "http://127.0.0.1:9/v1" },
+    })
+    const provider = Provider.Info.make({
+      ...Provider.Info.empty(selected.providerID),
+      activation: "enabled",
+      package: selected.package ?? "",
+      settings: { ...selected.settings, transport: "websocket" },
+    })
+    const unused = () => Effect.die("unused")
+    const integrations = Layer.mock(Integration.Service, {
+      revision: () => 0,
+      connection: {
+        active: () =>
+          Effect.succeed({
+            type: "credential" as const,
+            id: Credential.ID.make("cred_proxied"),
+            label: "Work",
+            method: "key" as const,
+            experimental: { proxy: `http://127.0.0.1:${proxy.port}` },
+          }),
+        resolve: () => Effect.succeed(Credential.Key.make({ type: "key", key: "secret" })),
+        key: unused,
+        external: unused,
+        activate: unused,
+        remove: unused,
+        status: unused,
+      },
+      oauth: { connect: unused, status: unused, complete: unused, cancel: unused },
+      command: { connect: unused, status: unused, cancel: unused },
+    })
+    const layer = ModelResolver.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(Provider.Service, { get: () => Effect.succeed(provider) }),
+          Layer.mock(Model.Service, { get: () => Effect.succeed(selected) }),
+          integrations,
+          noIdentities,
+          Layer.mock(Npm.Service, { add: unused, which: unused }),
+          Layer.mock(AISDK.Service, { hook: { sdk: unused, language: unused }, model: unused }),
+        ),
+      ),
+    )
+
+    return Effect.gen(function* () {
+      const resolver = yield* ModelResolver.Service
+      const resolved = yield* resolver.resolveModel(selected)
+      const response = yield* Effect.promise(() => resolved.fetch!("http://127.0.0.1:9/v1/responses"))
+
+      expect(resolved.transport).toBe("http")
+      expect(yield* Effect.promise(() => response.text())).toBe("from the proxy")
+      expect(seen).toEqual(["GET http://127.0.0.1:9/v1/responses"])
+    }).pipe(
+      Effect.provide(layer),
+      Effect.ensuring(Effect.promise(() => proxy.stop(true))),
+    )
+  })
+
   it.effect("uses no native API-key auth for explicitly enabled providers without credentials", () => {
     const selected = model(Provider.aisdk("@ai-sdk/google"), {
       providerID: Provider.ID.make("gateway"),

@@ -11,6 +11,14 @@ import {
 } from "../errors.js"
 import { LocationQuery, locationQueryOpenApi } from "./location.js"
 
+// Experimental settings of the account a connect stores.
+const ConnectExperimental = Schema.Struct({
+  proxy: Schema.optional(Schema.String).annotate({
+    description:
+      "Experimental: may change without compatibility guarantees. HTTP or HTTPS proxy the account's own requests go through: its sign-in, token renewals and model requests.",
+  }),
+})
+
 export const IntegrationGroup = HttpApiGroup.make("server.integration")
   .add(
     HttpApiEndpoint.get("integration.list", "/api/integration", {
@@ -66,6 +74,7 @@ export const IntegrationGroup = HttpApiGroup.make("server.integration")
         key: Schema.String,
         answer: Schema.optional(Form.Answer),
         label: Schema.optional(Schema.String),
+        experimental: Schema.optional(ConnectExperimental),
       }),
       success: HttpApiSchema.NoContent,
       error: [IntegrationNotFoundError, InvalidRequestError],
@@ -87,6 +96,7 @@ export const IntegrationGroup = HttpApiGroup.make("server.integration")
         methodID: Integration.MethodID,
         answer: Schema.optional(Form.Answer),
         label: Schema.optional(Schema.String),
+        experimental: Schema.optional(ConnectExperimental),
       }),
       success: HttpApiSchema.NoContent,
       error: [IntegrationNotFoundError, InvalidRequestError],
@@ -108,6 +118,7 @@ export const IntegrationGroup = HttpApiGroup.make("server.integration")
         methodID: Integration.MethodID,
         answer: Schema.optional(Form.Answer),
         label: Schema.optional(Schema.String),
+        experimental: Schema.optional(ConnectExperimental),
       }),
       success: Location.response(Integration.Attempt),
       error: InvalidRequestError,

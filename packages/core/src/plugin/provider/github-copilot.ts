@@ -196,6 +196,9 @@ export const GithubCopilotPlugin = define({
         const { connection, credential } = yield* activeCredential(ctx, "github-copilot")
         const token = copilotToken(credential)
         if (!connection || !token) return { connection, value: {}, poll: false }
+        // Each lookup sends the account's token, so it goes through the account's proxy, whichever fiber runs it.
+        const viaAccount = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(Effect.provideService(Credential.CurrentProxy, accountProxy(connection)))
         const metadata = credential?.type === "oauth" ? credential.metadata : undefined
         // The account's API endpoint changes with its plan, so read it again on every refresh; the one stored at
         // login is the fallback.
@@ -203,7 +206,7 @@ export const GithubCopilotPlugin = define({
           .get({
             key: `github-copilot-endpoint:${IntegrationConnection.key(connection)}`,
             ...options,
-            load: ctx.integration.connection.resolve(connection).pipe(
+            load: viaAccount(ctx.integration.connection.resolve(connection)).pipe(
               Effect.flatMap((current) =>
                 copilotToken(current)
                   ? HttpClient.filterStatusOk(http)
@@ -230,6 +233,7 @@ export const GithubCopilotPlugin = define({
                       )
                   : Effect.fail(new Error("GitHub Copilot connection has no token")),
               ),
+              viaAccount,
             ),
           })
           .pipe(Effect.orElseSucceed(() => undefined))
@@ -254,6 +258,7 @@ export const GithubCopilotPlugin = define({
                         })
                       : Effect.fail(new Error("GitHub Copilot connection has no token")),
                   ),
+                  viaAccount,
                 ),
               })
               .pipe(Effect.orElseSucceed(() => undefined)),
@@ -274,6 +279,7 @@ export const GithubCopilotPlugin = define({
                       : Effect.fail(new Error("GitHub Copilot connection has no token")),
                   ),
                   Effect.timeout("5 seconds"),
+                  viaAccount,
                 ),
               })
               .pipe(Effect.orElseSucceed(() => undefined)),
@@ -380,6 +386,13 @@ export const GithubCopilotPlugin = define({
         }),
       { providerID: Provider.ID.githubCopilot },
     )
+    // The discovered token belongs to the account it was discovered with, whose proxy is read again here: editing the
+    // proxy doesn't reload discovery. Undefined while a switch hasn't reached discovery yet, so nothing is sent.
+    const currentAccount = Effect.fnUntraced(function* (connection: typeof discovered.current.connection) {
+      const active = yield* ctx.integration.connection.active("github-copilot")
+      if (!active || IntegrationConnection.key(active) !== IntegrationConnection.key(connection)) return undefined
+      return { proxy: accountProxy(active) }
+    })
     const route = Effect.fn("GithubCopilotPlugin.route")(function* (
       sessionID: Session.ID,
       tier: string | undefined,
@@ -387,6 +400,8 @@ export const GithubCopilotPlugin = define({
     ) {
       const loaded = discovered.current
       if (!loaded.baseURL || !loaded.token || !loaded.models) return
+      const account = yield* currentAccount(loaded.connection)
+      if (!account) return
       const user = yield* ctx.session.context({ sessionID }).pipe(
         Effect.map((messages) => messages.findLast((message) => message.type === "user")),
         Effect.orElseSucceed(() => undefined),
@@ -411,6 +426,8 @@ export const GithubCopilotPlugin = define({
         .pipe(
           Effect.flatMap(HttpClientResponse.schemaBodyJson(AutoRoute)),
           Effect.timeout("5 seconds"),
+          // It sends the account's token and the user's message, so through the account's proxy.
+          Effect.provideService(Credential.CurrentProxy, account.proxy),
           Effect.tapError((cause) => Effect.logWarning("Copilot Auto routing failed", { cause })),
           Effect.option,
         )
@@ -496,10 +513,14 @@ export const GithubCopilotPlugin = define({
             return candidate !== undefined && CopilotModels.isChat(candidate)
           })
           if (!model) return
+          const account = yield* currentAccount(loaded.connection)
+          if (!account) return
           evt.result = yield* utilityTitle(
             { baseURL: loaded.baseURL, token: loaded.token, model, app: ctx.app, fetch: outbound },
             evt,
           ).pipe(
+            // It sends the account's token and the conversation, so through the account's proxy.
+            Effect.provideService(Credential.CurrentProxy, account.proxy),
             Effect.tapError((cause) => Effect.logDebug("Copilot utility title failed", { model, cause })),
             Effect.orElseSucceed(() => undefined),
           )
@@ -581,14 +602,26 @@ function headers(app: App.Info) {
   }
 }
 
+// The proxy of the account a request is for. Copilot's own requests run in plugin hooks and refreshes, outside any
+// model call, so each provides it.
+function accountProxy(
+  connection: { readonly type: string; readonly experimental?: { readonly proxy?: string } } | undefined,
+) {
+  return connection?.type === "credential" ? connection.experimental?.proxy : undefined
+}
+
 function request(url: string, init: RequestInit) {
-  return Effect.tryPromise({
-    try: async (signal) => {
-      const response = await fetch(url, { ...init, signal })
-      if (!response.ok) throw new Error(`Request failed: ${response.status}`)
-      return response.json()
-    },
-    catch: (cause) => cause,
+  return Effect.gen(function* () {
+    // A sign-in or renewal goes through the account's proxy, as the shared HTTP client's requests do.
+    const sent = yield* Credential.requestInit(url, init)
+    return yield* Effect.tryPromise({
+      try: async (signal) => {
+        const response = await fetch(url, { ...sent, signal })
+        if (!response.ok) throw new Error(`Request failed: ${response.status}`)
+        return response.json()
+      },
+      catch: (cause) => cause,
+    })
   })
 }
 
@@ -622,32 +655,38 @@ export function utilityTitle(
     ...(request.system.length ? [{ role: "system", content: text(request.system) }] : []),
     ...request.messages.map((message) => ({ role: message.role, content: text(message.content) })),
   ]
-  return Effect.tryPromise({
-    try: async (signal) => {
-      const response = await send(`${input.baseURL}/chat/completions`, {
-        method: "POST",
-        signal,
-        headers: {
-          Authorization: `Bearer ${input.token}`,
-          "Content-Type": "application/json",
-          "User-Agent": App.useragent(input.app),
-          "X-GitHub-Api-Version": apiVersion,
-          "Openai-Intent": "conversation-edits",
-          "X-Interaction-Type": "agent-session-name-generation",
-          "X-Interaction-Id": request.sessionID,
-          "x-initiator": "agent",
-        },
-        body: JSON.stringify({
-          model: input.model,
-          messages,
-          stream: false,
-          ...(typeof request.options.maxTokens === "number" ? { max_tokens: request.options.maxTokens } : {}),
-        }),
-      })
-      if (!response.ok) throw new Error(`Utility title request failed: ${response.status}`)
-      return response.text()
-    },
-    catch: (cause) => cause,
+  const url = `${input.baseURL}/chat/completions`
+  return Effect.gen(function* () {
+    // Through the proxy of the account this runs for, when it has one.
+    const proxied = yield* Credential.requestInit(url, {})
+    return yield* Effect.tryPromise({
+      try: async (signal) => {
+        const response = await send(url, {
+          ...proxied,
+          method: "POST",
+          signal,
+          headers: {
+            Authorization: `Bearer ${input.token}`,
+            "Content-Type": "application/json",
+            "User-Agent": App.useragent(input.app),
+            "X-GitHub-Api-Version": apiVersion,
+            "Openai-Intent": "conversation-edits",
+            "X-Interaction-Type": "agent-session-name-generation",
+            "X-Interaction-Id": request.sessionID,
+            "x-initiator": "agent",
+          },
+          body: JSON.stringify({
+            model: input.model,
+            messages,
+            stream: false,
+            ...(typeof request.options.maxTokens === "number" ? { max_tokens: request.options.maxTokens } : {}),
+          }),
+        })
+        if (!response.ok) throw new Error(`Utility title request failed: ${response.status}`)
+        return response.text()
+      },
+      catch: (cause) => cause,
+    })
   }).pipe(
     Effect.timeout("20 seconds"),
     Effect.flatMap(decodeUtilityCompletion),

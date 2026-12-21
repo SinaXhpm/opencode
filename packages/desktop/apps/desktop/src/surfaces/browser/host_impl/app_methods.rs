@@ -97,6 +97,12 @@ impl App {
     pub(crate) fn start_profile_clear(&mut self, done: Completer) {
         cookie_import::start_profile_clear(self, done);
     }
+    pub(crate) fn start_profile_export(&mut self, title: String, password: String, done: Completer, tx: &mut Tx) {
+        opencode_feature_browser::profile_backup::start_export(self, title, password, done, tx);
+    }
+    pub(crate) fn start_profile_import(&mut self, title: String, password: String, done: Completer, tx: &mut Tx) {
+        opencode_feature_browser::profile_backup::start_import(self, title, password, done, tx);
+    }
     pub(crate) fn cookie_jobs_deadline(&self) -> Option<Instant> {
         cookie_import::cookie_jobs_deadline(self)
     }

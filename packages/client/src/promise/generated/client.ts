@@ -355,6 +355,9 @@ import type {
   ExperimentalSpaceUnsubscribeInput,
   ExperimentalSpaceUnsubscribeOutput,
   ExperimentalSpaceResetOutput,
+  ExperimentalTelegramGetOutput,
+  ExperimentalTelegramUpdateInput,
+  ExperimentalTelegramUpdateOutput,
   ExperimentalLocationScratchOutput,
   ShellListInput,
   ShellListOutput,
@@ -2405,6 +2408,31 @@ export function make(options: ClientOptions) {
             requestOptions,
           ),
       },
+      telegram: {
+        get: (requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalTelegramGetOutput }>(
+            {
+              method: "GET",
+              path: `/api/experimental/telegram`,
+              successStatus: 200,
+              declaredStatuses: [400, 401, 403],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        update: (input?: ExperimentalTelegramUpdateInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalTelegramUpdateOutput }>(
+            {
+              method: "PATCH",
+              path: `/api/experimental/telegram`,
+              body: { enabled: input?.["enabled"], token: input?.["token"], groupID: input?.["groupID"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 403],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+      },
       location: {
         scratch: (requestOptions?: RequestOptions) =>
           request<ExperimentalLocationScratchOutput>(
@@ -2574,7 +2602,12 @@ export function make(options: ClientOptions) {
               method: "POST",
               path: `/api/integration/${encodeURIComponent(input.integrationID)}/connect/key`,
               query: { location: input["location"] },
-              body: { key: input["key"], answer: input["answer"], label: input["label"] },
+              body: {
+                key: input["key"],
+                answer: input["answer"],
+                label: input["label"],
+                experimental: input["experimental"],
+              },
               successStatus: 204,
               declaredStatuses: [400, 401, 404],
               empty: true,
@@ -2587,7 +2620,12 @@ export function make(options: ClientOptions) {
               method: "POST",
               path: `/api/integration/${encodeURIComponent(input.integrationID)}/connect/external`,
               query: { location: input["location"] },
-              body: { methodID: input["methodID"], answer: input["answer"], label: input["label"] },
+              body: {
+                methodID: input["methodID"],
+                answer: input["answer"],
+                label: input["label"],
+                experimental: input["experimental"],
+              },
               successStatus: 204,
               declaredStatuses: [400, 401, 404],
               empty: true,
@@ -2602,7 +2640,12 @@ export function make(options: ClientOptions) {
               method: "POST",
               path: `/api/integration/${encodeURIComponent(input.integrationID)}/connect/oauth`,
               query: { location: input["location"] },
-              body: { methodID: input["methodID"], answer: input["answer"], label: input["label"] },
+              body: {
+                methodID: input["methodID"],
+                answer: input["answer"],
+                label: input["label"],
+                experimental: input["experimental"],
+              },
               successStatus: 200,
               declaredStatuses: [400, 401, 404],
               empty: false,
@@ -2732,6 +2775,7 @@ export function make(options: ClientOptions) {
               label: input["label"],
               value: input["value"],
               activate: input["activate"],
+              experimental: input["experimental"],
             },
             successStatus: 200,
             declaredStatuses: [400, 401, 409],
@@ -2744,7 +2788,7 @@ export function make(options: ClientOptions) {
           {
             method: "PATCH",
             path: `/api/credential/${encodeURIComponent(input.credentialID)}`,
-            body: { label: input["label"] },
+            body: { label: input["label"], experimental: input["experimental"] },
             successStatus: 204,
             declaredStatuses: [400, 401],
             empty: true,

@@ -72,6 +72,22 @@ pub(super) fn service_methods(ctx: &mut HostCtx<'_>, obj: Val) -> JsResult<()> {
     settings_async(ctx, obj, "ClearProfileDataAsync", |_, _| Ok(()), |s, (), done, _| {
         s.start_profile_clear(done)
     })?;
+    // Settings > Browser's Export and Import browser data: the whole profile in a password-encrypted
+    // file (`opencode_feature_browser::profile_backup`); the password never reaches the plugin again.
+    settings_async(
+        ctx,
+        obj,
+        "ExportProfileAsync",
+        |ctx, args| Ok((arg_str(ctx, args, 0)?, arg_str(ctx, args, 1)?)),
+        |s, (title, password), done, tx| s.start_profile_export(title, password, done, tx),
+    )?;
+    settings_async(
+        ctx,
+        obj,
+        "ImportProfileAsync",
+        |ctx, args| Ok((arg_str(ctx, args, 0)?, arg_str(ctx, args, 1)?)),
+        |s, (title, password), done, tx| s.start_profile_import(title, password, done, tx),
+    )?;
     settings_async(ctx, obj, "ImportCookieFileAsync", |ctx, args| arg_str(ctx, args, 0), |s, title, done, tx| {
         s.start_cookie_file_import(title, done, tx)
     })?;

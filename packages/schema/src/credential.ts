@@ -59,6 +59,13 @@ export const Value = Schema.Union([OAuth, Key, External])
   .annotate({ identifier: "Credential.Value" })
 export type Value = Schema.Schema.Type<typeof Value>
 
+const Experimental = Schema.Struct({
+  proxy: optional(Schema.String).annotate({
+    description:
+      "Experimental: may change without compatibility guarantees. The HTTP or HTTPS proxy the account's own requests go through: its model requests, its sign-in and its token renewals.",
+  }),
+})
+
 export interface Entry extends Schema.Schema.Type<typeof Entry> {}
 export const Entry = Schema.Struct({
   id: ID,
@@ -66,6 +73,7 @@ export const Entry = Schema.Struct({
   label: Schema.String,
   active: Schema.Boolean,
   value: Value,
+  experimental: optional(Experimental),
 }).annotate({ identifier: "Credential.Entry" })
 
 export interface CreateInput extends Schema.Schema.Type<typeof CreateInput> {}
@@ -75,4 +83,5 @@ export const CreateInput = Schema.Struct({
   label: optional(Schema.String),
   value: Value,
   activate: optional(Schema.Boolean),
+  experimental: optional(Experimental),
 }).annotate({ identifier: "Credential.CreateInput" })

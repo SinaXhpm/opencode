@@ -12,6 +12,7 @@ import { Bus } from "@opencode/core/bus"
 import { EventLogger } from "@opencode/core/event-logger"
 import { FileSystemSearch } from "@opencode/core/filesystem/search"
 import { Credential } from "@opencode/core/credential"
+import { CredentialKey } from "@opencode/core/credential/key"
 import { EnvSecret } from "@opencode/core/env-secret"
 import { Config } from "@opencode/core/config"
 import { PermissionSaved } from "@opencode/core/permission/saved"
@@ -49,6 +50,8 @@ import { WellKnown } from "@opencode/core/wellknown"
 import { PushList } from "@opencode/core/push/list"
 import { PushSender } from "@opencode/core/push/sender"
 import { PushWatcher } from "@opencode/core/push/watcher"
+import { TelegramRemote } from "@opencode/core/telegram/remote"
+import { TelegramSettings } from "@opencode/core/telegram/settings"
 import { Workspace } from "@opencode/core/workspace"
 import { Environments } from "@opencode/core/environments"
 import { WorkspaceConnector } from "@opencode/core/environment/workspace-connector"
@@ -134,6 +137,8 @@ const applicationServiceNodes = [
   PushList.node,
   PushSender.node,
   PushWatcher.node,
+  TelegramSettings.node,
+  TelegramRemote.node,
 ] as const
 const applicationServices = LayerNode.group(applicationServiceNodes)
 
@@ -196,6 +201,7 @@ function makeRoutes(
       ),
     ),
     Database.node.replace(Database.configured(options.database)),
+    CredentialKey.node.replace(CredentialKey.configured(options.credentials)),
     WorkspaceConnector.node.replace(Workspace.connectorNode),
     PersistentPty.node.replace(PersistentPty.configured(options.pty)),
     Bus.node.replace(Bus.configured({ persist: options.events?.persist })),

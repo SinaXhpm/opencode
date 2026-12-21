@@ -133,6 +133,8 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
           \`connector_id\` text,
           \`method_id\` text,
           \`active\` integer,
+          \`proxy\` text,
+          \`secret\` text,
           \`time_created\` integer NOT NULL,
           \`time_updated\` integer NOT NULL
         );

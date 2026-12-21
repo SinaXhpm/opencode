@@ -261,7 +261,7 @@ fn view_all_face(p: &Pal) -> El {
 }
 
 #[inline(never)]
-fn providers_page_frame(p: &Pal, switcher: Option<El>, connected_rows: Vec<El>, popular_rows: Vec<El>, more: El) -> El {
+fn providers_page_frame(p: &Pal, actions: Option<El>, connected_rows: Vec<El>, popular_rows: Vec<El>, more: El) -> El {
     let connected_list = if connected_rows.is_empty() {
         catalog(p, "connected-providers", vec![el().py(16.0).child(text(t!("settings.providers.connected.empty")).font(super::NAME_REGULAR).color(p.muted))])
     } else {
@@ -270,7 +270,7 @@ fn providers_page_frame(p: &Pal, switcher: Option<El>, connected_rows: Vec<El>, 
     let body = col().key("settings-providers").w_full().gap(32.0).mt(8.0)
         .child(section(p, "connected-providers-section", Some(t!("settings.providers.section.connected")), connected_list))
         .child(col().w_full().child(section(p, "popular-providers-section", Some(t!("settings.providers.section.popular")), catalog(p, "popular-providers", popular_rows))).child(more));
-    page(p, "settings-providers-page", header_with(p, t!("settings.providers.title"), t!("settings.providers.description"), switcher), body)
+    page(p, "settings-providers-page", header_with(p, t!("settings.providers.title"), t!("settings.providers.description"), actions), body)
 }
 
 struct AccountsMenuArgs {
@@ -311,7 +311,9 @@ impl<H: SettingsHost + PopupHost + 'static> ProvidersOps for H {
         el.on_link(|s: &mut H, _: &str, tx: &mut Tx| open_connect_from_settings(s, None, tx))
     }
     fn switcher(&self, p: &Pal) -> Option<El> {
-        super::servers::switcher(self, p)
+        let switcher = super::servers::switcher(self, p).map(|sw| sw.mr(0.0));
+        let backup = super::backup::actions::<H>(p);
+        (switcher.is_some() || backup.is_some()).then(|| row().center_y().gap(8.0).children(switcher).children(backup))
     }
     fn wire_console_toggle(&self, el: El) -> El {
         el.on_press(|s: &mut H, tx: &mut Tx| toggle_console_providers(s, tx))

@@ -71,6 +71,21 @@ describe("Claude accounts", () => {
     expect(env).toEqual({ CLAUDE_CONFIG_DIR: home })
   })
 
+  test("an account's proxy replaces every proxy variable Claude Code may read, and an inherited NO_PROXY", () => {
+    const proxy = "http://127.0.0.1:8080"
+    expect(ClaudeQueryOptions.connectionEnv({ settings: { proxy } })).toEqual({
+      HTTPS_PROXY: proxy,
+      https_proxy: proxy,
+      HTTP_PROXY: proxy,
+      http_proxy: proxy,
+      ALL_PROXY: proxy,
+      all_proxy: proxy,
+      NO_PROXY: "localhost,127.0.0.1,::1",
+      no_proxy: "localhost,127.0.0.1,::1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    })
+  })
+
   it.effect("a refused chat retries unseen on the next account and stays there", () =>
     Effect.gen(function* () {
       const claude = FakeClaude.make([

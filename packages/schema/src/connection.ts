@@ -29,6 +29,10 @@ export const CredentialInfo = Schema.Struct({
         description:
           "Experimental: may change without compatibility guarantees. The identity this sign-in belongs to, shared by every provider and MCP server that uses it, so removing it signs all of them out.",
       }),
+      proxy: optional(Schema.String).annotate({
+        description:
+          "Experimental: may change without compatibility guarantees. The HTTP or HTTPS proxy this account's own requests go through: its model requests, its sign-in and its token renewals.",
+      }),
     }),
   ),
 }).annotate({ identifier: "Connection.CredentialInfo" })

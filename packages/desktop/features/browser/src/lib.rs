@@ -34,6 +34,10 @@ pub mod keys;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod openers;
 #[cfg(not(target_arch = "wasm32"))]
+mod profile_archive;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod profile_backup;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod poll;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod poll_fast;

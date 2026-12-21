@@ -217,19 +217,30 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
           },
         }),
         Spec.make("export", {
-          description: "print stored credentials, including secrets, as JSON",
+          description:
+            "write stored credentials and their proxies, encrypted with a password (from OPENCODE_EXPORT_PASSWORD or a prompt)",
           params: {
             target: Argument.String("target").pipe(
               Argument.withDescription("Integration ID or name (exports every integration when omitted)"),
               Argument.optional,
             ),
+            output: Flag.String("output").pipe(
+              Flag.withAlias("o"),
+              Flag.withDescription("File to write instead of stdout"),
+              Flag.optional,
+            ),
+            plain: Flag.Boolean("plain").pipe(
+              Flag.withDescription("Write unencrypted JSON, secrets included, instead"),
+              Flag.withDefault(false),
+            ),
           },
         }),
         Spec.make("import", {
-          description: "import credentials exported by auth export",
+          description:
+            "import credentials written by auth export, asking for the password of an encrypted export (or reading OPENCODE_EXPORT_PASSWORD)",
           params: {
             file: Argument.String("file").pipe(
-              Argument.withDescription("JSON file to import (reads stdin when omitted)"),
+              Argument.withDescription("File to import (reads stdin when omitted)"),
               Argument.optional,
             ),
           },

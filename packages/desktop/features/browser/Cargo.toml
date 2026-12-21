@@ -27,6 +27,7 @@ opencode-platform = { path = "../../crates/opencode-platform" }
 opencode-servers = { path = "../../crates/opencode-servers" }
 opencode-storage = { path = "../../crates/opencode-storage" }
 opencode-ui = { path = "../../crates/opencode-ui" }
+opencode-vault = { path = "../../crates/opencode-vault" }
 procwatch.workspace = true
 rune = { workspace = true, features = ["jpeg", "png"] }
 rune-codecs.workspace = true

@@ -635,6 +635,7 @@ pub fn poll_browser_at(app: &mut dyn BrowserRpcHost, now: Instant) -> (bool, boo
     };
     changed |= super::preview::pump_preview_fetches(app);
     changed |= super::cookie_import::pump_cookie_import_with_engine(app, connected, ready);
+    changed |= super::profile_backup::pump(app);
     // Another browser's icon or the browsers' list, read off this thread, is in.
     if app.browser().app_icons.take_landed() {
         app.touch_browser();

@@ -340,13 +340,14 @@ impl SettingsHost for App {
     }
 
     fn plugin_pages(&self) -> Vec<PluginPageMeta> {
-        let pairing = crate::plugin_host::settings_page_key(self, "pairing");
+        // Both set up the server itself, so they stand with its other pages.
+        let server_pages = ["pairing", "telegram"].map(|page| crate::plugin_host::settings_page_key(self, page));
         crate::plugin_host::settings_page_ids(self)
             .into_iter()
             .map(|(id, in_about_group)| {
                 let title = crate::plugin_host::settings_page_title(self, &id).unwrap_or_else(|| id.clone());
                 let icon = crate::plugin_host::settings_page_icon(self, &id).unwrap_or_else(|| (&rune_theme_opencode::icons::EXTENSIONS).into());
-                let in_server_group = !in_about_group && id == pairing;
+                let in_server_group = !in_about_group && server_pages.contains(&id);
                 PluginPageMeta { id, title, icon, in_about_group, in_server_group }
             })
             .collect()

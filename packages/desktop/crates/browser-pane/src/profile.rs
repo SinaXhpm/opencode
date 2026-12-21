@@ -75,7 +75,7 @@ pub(crate) fn profile_exe() -> PathBuf {
 }
 
 /// Waits up to `timeout` for no engine to hold `dir`'s lock; true once it's free.
-pub(crate) fn wait_until_free(dir: &Path, timeout: Duration) -> bool {
+pub fn wait_until_free(dir: &Path, timeout: Duration) -> bool {
     let start = Instant::now();
     loop {
         if is_free(dir) {
@@ -90,7 +90,7 @@ pub(crate) fn wait_until_free(dir: &Path, timeout: Duration) -> bool {
 
 /// Whether no engine holds `dir/engine.lock` (the engine's `File::lock`: `flock` on Unix,
 /// `LockFileEx` on Windows).
-pub(crate) fn is_free(dir: &Path) -> bool {
+pub fn is_free(dir: &Path) -> bool {
     let Ok(file) = File::open(dir.join("engine.lock")) else {
         return true;
     };
@@ -100,7 +100,7 @@ pub(crate) fn is_free(dir: &Path) -> bool {
 /// Acquires and returns an exclusive non-blocking lock on `dir/engine.lock` (matching the engine's
 /// `profile.rs`: `flock` on Unix, `LockFileEx` on Windows) so callers can hold it across a
 /// read-modify-write of `Default/Preferences`. Returns `None` if another process holds the lock.
-pub(crate) fn try_lock_exclusive(dir: &Path) -> Option<File> {
+pub fn try_lock_exclusive(dir: &Path) -> Option<File> {
     if !dir.is_dir() {
         return None;
     }

@@ -58,6 +58,10 @@ export const registry = {
   no_project: "Start desktop sessions without choosing a project, each in its own persistent working directory.",
   sidebar_multi_select:
     "In the desktop and web app sidebar, select several sessions or tabs with shift-click and cmd/ctrl-click and act on them together: archive, delete, pin, mute, mark read, regenerate titles and close tabs.",
+  credential_encryption:
+    "Encrypt saved accounts in the database (their tokens, keys and proxies) with AES-256-GCM, under a key kept in the operating system's credential store (Windows Credential Manager, the macOS Keychain or the Linux Secret Service) or in a key file in the data directory where there is none. Set it with OPENCODE_FLAGS: credentials are global, so project config can't turn it on or off. Accounts encrypted while it was on stay readable after it is turned off, and are stored unencrypted again as they change.",
+  telegram:
+    "Control this server's chats from a Telegram group through a bot: send prompts, answer questions and permission requests, and get each finished turn's answer. Everyone in the group can do so. Set it with OPENCODE_FLAGS: one bot serves the whole server, so project config can't turn it on or off.",
   env_secrets:
     "Store write-only environment secrets, inject them into shell commands and scrub them from tool output. Off by default in every build, including local and dev; opt in with OPENCODE_FLAGS=env_secrets or experimental.env_secrets: true.",
 } as const satisfies Record<string, string>

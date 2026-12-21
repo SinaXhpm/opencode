@@ -115,7 +115,14 @@ export const connection = Effect.fn("ClaudeProvider.connection")(function* (ctx:
   const provider = yield* ctx.provider.get({ providerID: ID }).pipe(Effect.option)
   if (Option.isNone(provider)) return {}
   const info = provider.value.data
-  return ClaudeQueryOptions.connectionEnv({ settings: info.settings, headers: info.headers, body: info.body })
+  // The login check and model list run as the active account, so through its proxy, as its chats do.
+  const active = yield* ctx.integration.connection.active(ID)
+  const proxy = active?.type === "credential" ? active.experimental?.proxy : undefined
+  return ClaudeQueryOptions.connectionEnv({
+    settings: proxy === undefined ? info.settings : { ...info.settings, proxy },
+    headers: info.headers,
+    body: info.body,
+  })
 })
 
 export const configDirs = Effect.fn("ClaudeProvider.configDirs")(function* (ctx: Context) {

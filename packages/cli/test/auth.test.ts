@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import path from "node:path"
 import { Global } from "@opencode/util/global"
+import { Vault } from "@opencode/util/vault"
 import { OPENCODE_VERSION } from "../src/version"
 import { renderHelp } from "./fixture/help"
 import type { FormFields } from "@opencode/client"
@@ -288,6 +289,62 @@ describe.concurrent("auth command", () => {
         label: "Work",
         value: { type: "key", key: "secret", metadata: { resourceName: "answered" } },
         activate: true,
+      },
+    ])
+  })
+
+  test("imports an encrypted export with its proxy, and refuses a wrong password", async () => {
+    const created: unknown[] = []
+    using server = authServer(async (request, url) => {
+      if (url.pathname === "/api/credential" && request.method === "GET") return Response.json({ data: [] })
+      if (url.pathname === "/api/credential" && request.method === "POST") {
+        const body = await request.json()
+        created.push(body)
+        return Response.json({ data: { ...body, active: true } })
+      }
+      return new Response("Not found", { status: 404 })
+    })
+    const exported = [
+      {
+        id: "cred_proxy",
+        integrationID: "openai",
+        label: "Work",
+        active: true,
+        value: { type: "key", key: "secret" },
+        experimental: { proxy: "http://127.0.0.1:8080" },
+      },
+    ]
+    const sealed = await Vault.seal({
+      kind: "accounts",
+      password: "correct horse",
+      data: Buffer.from(JSON.stringify(exported)),
+    })
+    const run = async (password: string) => {
+      const child = Bun.spawn(
+        [process.execPath, "run", "src/index.ts", "auth", "import", "--server", server.url.toString()],
+        {
+          cwd: path.join(import.meta.dir, ".."),
+          env: { ...process.env, OPENCODE_EXPORT_PASSWORD: password },
+          stdin: new Blob([sealed]),
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      )
+      const [stderr, exitCode] = await Promise.all([new Response(child.stderr).text(), child.exited])
+      return { exitCode, stderr: stderr.trim() }
+    }
+
+    const [wrong, right] = await Promise.all([run("wrong horse"), run("correct horse")])
+    expect(wrong).toEqual({ exitCode: 1, stderr: "Wrong password, or the file is damaged" })
+    expect(right).toEqual({ exitCode: 0, stderr: "Imported 1 credential" })
+    expect(created).toEqual([
+      {
+        id: "cred_proxy",
+        integrationID: "openai",
+        label: "Work",
+        value: { type: "key", key: "secret" },
+        activate: true,
+        experimental: { proxy: "http://127.0.0.1:8080" },
       },
     ])
   })

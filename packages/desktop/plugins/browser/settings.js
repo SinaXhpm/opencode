@@ -499,7 +499,27 @@ settings.create = function (env, refresh) {
             if (dataDesc !== undefined) {
                 cookieRowProps.description = dataDesc;
             }
+            const dataRows = [];
+            if (env.backupSupported()) {
+                const backupNotice = env.backupNotice();
+                const backupProps = { id: "settings-browser-backup", title: i18n.T("settings.backup.title") };
+                backupProps.description = backupNotice != null ? backupNotice : i18n.T("settings.backup.description");
+                const backupButton = (key, text, onPress) => ui.button({
+                    key,
+                    text,
+                    size: "small",
+                    variant: "neutral",
+                    loading: env.backupBusy(),
+                    disabled: env.backupBusy() || env.clearing(),
+                    onPress,
+                });
+                dataRows.push(ui.settingsRow(backupProps, ui.row({ gap: 8 }, [
+                    backupButton("settings-browser-import-profile", i18n.T("settings.backup.import"), env.importProfile),
+                    backupButton("settings-browser-export-profile", i18n.T("settings.backup.export"), env.exportProfile),
+                ])));
+            }
             sections.push(ui.settingsList({ key: "settings-browser-data-section", title: i18n.T("settings.data.title") }, [
+                ...dataRows,
                 ui.settingsRow(
                     cookieRowProps,
                     ui.button({

@@ -41,6 +41,7 @@ import { WorkspaceEvent } from "./workspace-event.js"
 import { WorktreeEvent } from "./worktree-event.js"
 import { WebSearch } from "./websearch.js"
 import { Push } from "./push.js"
+import { Telegram } from "./telegram.js"
 
 const coreDefinitions = Event.inventory(...SessionEvent.Definitions)
 
@@ -72,6 +73,7 @@ const featureDefinitions = Event.inventory(
   ...Form.Event.Definitions,
   ...WebSearch.Event.Definitions,
   ...Push.Event.Definitions,
+  ...Telegram.Event.Definitions,
   ...Artifact.Event.Definitions,
   ...SessionAsset.Event.Definitions,
   ...EnvSecret.Event.Definitions,

@@ -1735,6 +1735,7 @@ export type IntegrationConnectKeyInput = {
   readonly key: string
   readonly answer?: Form.Answer | undefined
   readonly label?: string | undefined
+  readonly experimental?: { readonly proxy?: string | undefined } | undefined
 }
 export type IntegrationConnectKeyOutput = void
 export type IntegrationConnectKeyOperation<E = never> = (
@@ -1747,6 +1748,7 @@ export type IntegrationConnectExternalInput = {
   readonly methodID: Integration.MethodID
   readonly answer?: Form.Answer | undefined
   readonly label?: string | undefined
+  readonly experimental?: { readonly proxy?: string | undefined } | undefined
 }
 export type IntegrationConnectExternalOutput = void
 export type IntegrationConnectExternalOperation<E = never> = (
@@ -1759,6 +1761,7 @@ export type IntegrationOauthConnectInput = {
   readonly methodID: Integration.MethodID
   readonly answer?: Form.Answer | undefined
   readonly label?: string | undefined
+  readonly experimental?: { readonly proxy?: string | undefined } | undefined
 }
 export type IntegrationOauthConnectOutput = {
   readonly location: Location.PublicRef
@@ -2008,13 +2011,18 @@ export type CredentialCreateInput = {
   readonly label?: string | undefined
   readonly value: Credential.Value
   readonly activate?: boolean | undefined
+  readonly experimental?: { readonly proxy?: string | undefined } | undefined
 }
 export type CredentialCreateOutput = Credential.Entry
 export type CredentialCreateOperation<E = never> = (
   input: CredentialCreateInput,
 ) => Effect.Effect<CredentialCreateOutput, E>
 
-export type CredentialUpdateInput = { readonly credentialID: Credential.ID; readonly label: string }
+export type CredentialUpdateInput = {
+  readonly credentialID: Credential.ID
+  readonly label?: string | undefined
+  readonly experimental?: { readonly proxy?: string | null | undefined } | undefined
+}
 export type CredentialUpdateOutput = void
 export type CredentialUpdateOperation<E = never> = (
   input: CredentialUpdateInput,
@@ -2315,6 +2323,7 @@ export type EventSubscribeInput = {
         | "form.cancelled"
         | "websearch.updated"
         | "experimental.push.updated"
+        | "experimental.telegram.updated"
         | "artifact.updated"
         | "session.asset.added"
         | "session.asset.updated"
@@ -3027,6 +3036,51 @@ export type ExperimentalSpaceUnsubscribeOperation<E = never> = (
 export type ExperimentalSpaceResetOutput = void
 export type ExperimentalSpaceResetOperation<E = never> = () => Effect.Effect<ExperimentalSpaceResetOutput, E>
 
+export type ExperimentalTelegramGetOutput = {
+  readonly enabled: boolean
+  readonly hasToken: boolean
+  readonly groupID?: string | undefined
+  readonly status:
+    | { readonly type: "off" }
+    | { readonly type: "connecting" }
+    | {
+        readonly type: "connected"
+        readonly bot: string
+        readonly group?: string | undefined
+        readonly topics: boolean
+        readonly limited: boolean
+      }
+    | { readonly type: "standby" }
+    | { readonly type: "failed"; readonly message: string }
+}
+export type ExperimentalTelegramGetOperation<E = never> = () => Effect.Effect<ExperimentalTelegramGetOutput, E>
+
+export type ExperimentalTelegramUpdateInput = {
+  readonly enabled?: boolean | undefined
+  readonly token?: string | null | undefined
+  readonly groupID?: string | null | undefined
+}
+export type ExperimentalTelegramUpdateOutput = {
+  readonly enabled: boolean
+  readonly hasToken: boolean
+  readonly groupID?: string | undefined
+  readonly status:
+    | { readonly type: "off" }
+    | { readonly type: "connecting" }
+    | {
+        readonly type: "connected"
+        readonly bot: string
+        readonly group?: string | undefined
+        readonly topics: boolean
+        readonly limited: boolean
+      }
+    | { readonly type: "standby" }
+    | { readonly type: "failed"; readonly message: string }
+}
+export type ExperimentalTelegramUpdateOperation<E = never> = (
+  input?: ExperimentalTelegramUpdateInput,
+) => Effect.Effect<ExperimentalTelegramUpdateOutput, E>
+
 export type ExperimentalLocationScratchOutput = Location.PublicRef
 export type ExperimentalLocationScratchOperation<E = never> = () => Effect.Effect<ExperimentalLocationScratchOutput, E>
 
@@ -3110,6 +3164,10 @@ export interface ExperimentalApi<E = never> {
     readonly subscribe: ExperimentalSpaceSubscribeOperation<E>
     readonly unsubscribe: ExperimentalSpaceUnsubscribeOperation<E>
     readonly reset: ExperimentalSpaceResetOperation<E>
+  }
+  readonly telegram: {
+    readonly get: ExperimentalTelegramGetOperation<E>
+    readonly update: ExperimentalTelegramUpdateOperation<E>
   }
   readonly location: { readonly scratch: ExperimentalLocationScratchOperation<E> }
 }

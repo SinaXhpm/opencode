@@ -677,6 +677,33 @@ pub fn dpapi_unprotect(blob: &[u8]) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// Protects `secret` for the signed-in Windows user (`CryptProtectData`), the way Chromium keeps
+/// its cookie key in `Local State`; the inverse of [`dpapi_unprotect`].
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn dpapi_protect(secret: &[u8]) -> Option<Vec<u8>> {
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
+    use windows::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData};
+
+    let len = u32::try_from(secret.len()).ok()?;
+    let input = CRYPT_INTEGER_BLOB { cbData: len, pbData: secret.as_ptr().cast_mut() };
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    // SAFETY: `input` points to valid read-only `secret` bytes for the duration of the synchronous
+    // Win32 call; on success `CryptProtectData` allocates `output.pbData` with `LocalAlloc`, which
+    // is copied and then released once via `LocalFree` below.
+    let ok = unsafe {
+        CryptProtectData(&input, windows::core::PCWSTR::null(), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+    };
+    if ok.is_err() || output.pbData.is_null() {
+        return None;
+    }
+    // SAFETY: `CryptProtectData` succeeded and returned `output.cbData` valid bytes at `pbData`.
+    let bytes = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+    // SAFETY: `output.pbData` was allocated by `CryptProtectData` and is freed once here.
+    let _ = unsafe { LocalFree(Some(HLOCAL(output.pbData.cast()))) };
+    Some(bytes)
+}
+
 #[cfg(target_os = "macos")]
 fn chromium_key(def: &Definition) -> Result<ChromiumKey, (ImportFailure, Option<i32>)> {
     use super::chromium::derive_cbc_key;

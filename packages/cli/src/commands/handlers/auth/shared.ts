@@ -1,8 +1,10 @@
+import { password } from "@clack/prompts"
 import { Effect } from "effect"
 import { OpenCode, type IntegrationInfo, type IntegrationMethod, type OpenCodeClient } from "@opencode/client"
 import { Service } from "@opencode/client/effect/service"
 import { ServerConnection } from "../../../services/server-connection"
 import { waitForPlugins } from "../../../services/plugin-startup"
+import { prompt } from "../../../ui/prompt"
 
 export const location = { directory: process.cwd() }
 
@@ -63,4 +65,28 @@ export const resolveMethod = Effect.fn("cli.auth.resolve-method")(function* (met
   return yield* Effect.fail(
     new Error(`Authentication method not found: ${target}${available ? `. Available: ${available}` : ""}`),
   )
+})
+
+/**
+ * The password of an encrypted `auth export`: `OPENCODE_EXPORT_PASSWORD`, or typed on the terminal, twice when choosing
+ * one. Prompts go to stderr, since stdout may carry the export.
+ */
+export const exportPassword = Effect.fn("cli.auth.export-password")(function* (input: { readonly choose: boolean }) {
+  const valid = (value: string | undefined) =>
+    !value ? "Required" : input.choose && value.length < 8 ? "Use at least 8 characters" : undefined
+  const supplied = process.env.OPENCODE_EXPORT_PASSWORD
+  if (supplied !== undefined) {
+    const invalid = valid(supplied)
+    if (invalid) return yield* Effect.fail(new Error(`OPENCODE_EXPORT_PASSWORD: ${invalid}`))
+    return supplied
+  }
+  if (!process.stdin.isTTY || !process.stderr.isTTY)
+    return yield* Effect.fail(new Error("Set OPENCODE_EXPORT_PASSWORD, or run in a terminal to type the password"))
+  const ask = (message: string) =>
+    prompt<string>((signal) => password({ message, output: process.stderr, signal, validate: valid }))
+  const first = yield* ask(input.choose ? "Choose a password for the export" : "Password of the export")
+  if (!input.choose) return first
+  if ((yield* ask("Type the password again")) !== first)
+    return yield* Effect.fail(new Error("The passwords don't match"))
+  return first
 })

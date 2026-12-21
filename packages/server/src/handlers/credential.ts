@@ -4,7 +4,7 @@ import { Integration } from "@opencode/core/integration"
 import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { AbsolutePath } from "@opencode/core/schema"
-import { ConflictError } from "@opencode/protocol/errors"
+import { ConflictError, InvalidRequestError } from "@opencode/protocol/errors"
 import { Global } from "@opencode/util/global"
 import { Effect } from "effect"
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api"
@@ -34,13 +34,16 @@ export const CredentialHandler = HttpApiBuilder.group(Api, "server.credential", 
             // The global config directory always exists.
             Effect.catchIf((error) => error instanceof FileSystem.DirectoryNotFoundError, Effect.die),
           )
+          const proxy = ctx.payload.experimental?.proxy
+          const invalid = proxy === undefined ? undefined : Credential.proxyError(ctx.payload.integrationID, proxy)
+          if (invalid) return yield* new InvalidRequestError({ message: invalid, field: "experimental.proxy" })
           const credential = yield* Credential.Service
           if (ctx.payload.id && (yield* credential.get(ctx.payload.id)))
             return yield* new ConflictError({
               resource: ctx.payload.id,
               message: `Credential already exists: ${ctx.payload.id}`,
             })
-          const created = yield* credential.create(ctx.payload)
+          const created = yield* credential.create({ ...ctx.payload, proxy })
           const entry = entries(yield* credential.list(created.integrationID)).find((item) => item.id === created.id)
           return { data: entry ?? { ...created, active: false } }
         }),
@@ -49,7 +52,14 @@ export const CredentialHandler = HttpApiBuilder.group(Api, "server.credential", 
         "credential.update",
         Effect.fnUntraced(function* (ctx) {
           const credential = yield* Credential.Service
-          yield* credential.update(ctx.params.credentialID, { label: ctx.payload.label })
+          const proxy = ctx.payload.experimental?.proxy
+          // An unknown credential has nothing to proxy; the update below skips it.
+          const integrationID =
+            typeof proxy === "string" ? (yield* credential.get(ctx.params.credentialID))?.integrationID : undefined
+          const invalid =
+            typeof proxy === "string" && integrationID !== undefined ? Credential.proxyError(integrationID, proxy) : undefined
+          if (invalid) return yield* new InvalidRequestError({ message: invalid, field: "experimental.proxy" })
+          yield* credential.update(ctx.params.credentialID, { label: ctx.payload.label, proxy })
           return HttpApiSchema.NoContent.make()
         }),
       )
@@ -83,5 +93,6 @@ function entries(credentials: Credential.Info[]) {
     label: item.label,
     active: selected.get(item.integrationID) === item.id,
     value: item.value,
+    ...(item.proxy ? { experimental: { proxy: item.proxy } } : {}),
   }))
 }

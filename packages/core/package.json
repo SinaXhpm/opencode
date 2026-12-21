@@ -83,6 +83,10 @@
       "bun": "./src/config/host.bun.ts",
       "default": "./src/config/host.ts"
     },
+    "#credential-keystore": {
+      "bun": "./src/credential/keystore.bun.ts",
+      "default": "./src/credential/keystore.ts"
+    },
     "#x25519": {
       "workerd": "./src/machine/x25519.workerd.ts",
       "default": "./src/machine/x25519.ts"

@@ -7192,6 +7192,14 @@ pub struct ConnectionStatus {
     pub url: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ConnectionCredentialInfoExperimental {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConnectionCredentialInfo {
     pub r#type: tag::Credential,
@@ -7201,7 +7209,7 @@ pub struct ConnectionCredentialInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<ConnectionStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub experimental: Option<ProviderInfoExperimental>,
+    pub experimental: Option<ConnectionCredentialInfoExperimental>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -7295,6 +7303,12 @@ pub struct IntegrationGetOutput {
     pub data: IntegrationInfo,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct IntegrationConnectKeyInputExperimental {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<String>,
+}
+
 /// Input of `Client::integration_connect_key`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct IntegrationConnectKeyInput {
@@ -7303,6 +7317,7 @@ pub struct IntegrationConnectKeyInput {
     pub key: String,
     pub answer: Option<FormAnswer>,
     pub label: Option<String>,
+    pub experimental: Option<IntegrationConnectKeyInputExperimental>,
 }
 
 /// Input of `Client::integration_connect_external`.
@@ -7313,6 +7328,7 @@ pub struct IntegrationConnectExternalInput {
     pub method_id: IntegrationMethodID,
     pub answer: Option<FormAnswer>,
     pub label: Option<String>,
+    pub experimental: Option<IntegrationConnectKeyInputExperimental>,
 }
 
 /// Input of `Client::integration_oauth_connect`.
@@ -7323,6 +7339,7 @@ pub struct IntegrationOauthConnectInput {
     pub method_id: IntegrationMethodID,
     pub answer: Option<FormAnswer>,
     pub label: Option<String>,
+    pub experimental: Option<IntegrationConnectKeyInputExperimental>,
 }
 
 string_type!(IntegrationAttemptID, "`Integration.AttemptID`");
@@ -8259,6 +8276,12 @@ impl CredentialValue {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct CredentialEntryExperimental {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CredentialEntry {
     pub id: CredentialID,
@@ -8267,6 +8290,8 @@ pub struct CredentialEntry {
     pub label: String,
     pub active: bool,
     pub value: CredentialValue,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub experimental: Option<CredentialEntryExperimental>,
 }
 
 /// Output of `Client::credential_list`.
@@ -8280,16 +8305,24 @@ pub struct CredentialCreateInput {
     pub label: Option<String>,
     pub value: CredentialValue,
     pub activate: Option<bool>,
+    pub experimental: Option<CredentialEntryExperimental>,
 }
 
 /// Output of `Client::credential_create`.
 pub type CredentialCreateOutput = CredentialEntry;
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct CredentialUpdateInputExperimental {
+    #[serde(default, deserialize_with = "crate::de::double_option", skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<Option<String>>,
+}
+
 /// Input of `Client::credential_update`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CredentialUpdateInput {
     pub credential_id: CredentialID,
-    pub label: String,
+    pub label: Option<String>,
+    pub experimental: Option<CredentialUpdateInputExperimental>,
 }
 
 /// Input of `Client::credential_activate`.
@@ -9782,6 +9815,22 @@ pub struct ExperimentalPushUpdated {
 }
 
 /// Any value but `null`.
+pub type ExperimentalTelegramUpdatedData = crate::de::NotNull;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalTelegramUpdated {
+    pub id: EventID,
+    #[serde(serialize_with = "crate::ser::number")]
+    pub created: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<IndexMap<String, serde_json::Value>>,
+    pub r#type: tag::ExperimentalTelegramUpdated,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<LocationRef>,
+    pub data: ExperimentalTelegramUpdatedData,
+}
+
+/// Any value but `null`.
 pub type ArtifactUpdatedData = crate::de::NotNull;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -10365,6 +10414,7 @@ pub enum V2Event {
     FormCancelled(FormCancelled),
     WebsearchUpdated(WebsearchUpdated),
     ExperimentalPushUpdated(ExperimentalPushUpdated),
+    ExperimentalTelegramUpdated(ExperimentalTelegramUpdated),
     ArtifactUpdated(ArtifactUpdated),
     SessionAssetAdded(SessionAssetAdded),
     SessionAssetUpdated(SessionAssetUpdated),
@@ -10488,6 +10538,7 @@ impl V2Event {
             Some("form.cancelled") => raw.variant().map(Self::FormCancelled),
             Some("websearch.updated") => raw.variant().map(Self::WebsearchUpdated),
             Some("experimental.push.updated") => raw.variant().map(Self::ExperimentalPushUpdated),
+            Some("experimental.telegram.updated") => raw.variant().map(Self::ExperimentalTelegramUpdated),
             Some("artifact.updated") => raw.variant().map(Self::ArtifactUpdated),
             Some("session.asset.added") => raw.variant().map(Self::SessionAssetAdded),
             Some("session.asset.updated") => raw.variant().map(Self::SessionAssetUpdated),
@@ -10607,6 +10658,7 @@ impl V2Event {
             Self::FormCancelled(value) => value.r#type.as_str(),
             Self::WebsearchUpdated(value) => value.r#type.as_str(),
             Self::ExperimentalPushUpdated(value) => value.r#type.as_str(),
+            Self::ExperimentalTelegramUpdated(value) => value.r#type.as_str(),
             Self::ArtifactUpdated(value) => value.r#type.as_str(),
             Self::SessionAssetAdded(value) => value.r#type.as_str(),
             Self::SessionAssetUpdated(value) => value.r#type.as_str(),
@@ -10724,6 +10776,7 @@ impl V2Event {
             Self::FormCancelled(value) => value.id.as_str(),
             Self::WebsearchUpdated(value) => value.id.as_str(),
             Self::ExperimentalPushUpdated(value) => value.id.as_str(),
+            Self::ExperimentalTelegramUpdated(value) => value.id.as_str(),
             Self::ArtifactUpdated(value) => value.id.as_str(),
             Self::SessionAssetAdded(value) => value.id.as_str(),
             Self::SessionAssetUpdated(value) => value.id.as_str(),
@@ -10841,6 +10894,7 @@ impl V2Event {
             Self::FormCancelled(value) => Some(value.created),
             Self::WebsearchUpdated(value) => Some(value.created),
             Self::ExperimentalPushUpdated(value) => Some(value.created),
+            Self::ExperimentalTelegramUpdated(value) => Some(value.created),
             Self::ArtifactUpdated(value) => Some(value.created),
             Self::SessionAssetAdded(value) => Some(value.created),
             Self::SessionAssetUpdated(value) => Some(value.created),
@@ -10957,6 +11011,7 @@ impl V2Event {
             Self::FormCancelled(value) => value.metadata.as_ref(),
             Self::WebsearchUpdated(value) => value.metadata.as_ref(),
             Self::ExperimentalPushUpdated(value) => value.metadata.as_ref(),
+            Self::ExperimentalTelegramUpdated(value) => value.metadata.as_ref(),
             Self::ArtifactUpdated(value) => value.metadata.as_ref(),
             Self::SessionAssetAdded(value) => value.metadata.as_ref(),
             Self::SessionAssetUpdated(value) => value.metadata.as_ref(),
@@ -11074,6 +11129,7 @@ impl V2Event {
             | Self::FormCancelled(_)
             | Self::WebsearchUpdated(_)
             | Self::ExperimentalPushUpdated(_)
+            | Self::ExperimentalTelegramUpdated(_)
             | Self::ArtifactUpdated(_)
             | Self::SessionAssetAdded(_)
             | Self::SessionAssetUpdated(_)
@@ -11191,6 +11247,7 @@ impl V2Event {
             | Self::FormCancelled(_)
             | Self::WebsearchUpdated(_)
             | Self::ExperimentalPushUpdated(_)
+            | Self::ExperimentalTelegramUpdated(_)
             | Self::ArtifactUpdated(_)
             | Self::SessionAssetAdded(_)
             | Self::SessionAssetUpdated(_)
@@ -11308,6 +11365,7 @@ impl V2Event {
             | Self::FormCancelled(_)
             | Self::WebsearchUpdated(_)
             | Self::ExperimentalPushUpdated(_)
+            | Self::ExperimentalTelegramUpdated(_)
             | Self::ArtifactUpdated(_)
             | Self::SessionAssetAdded(_)
             | Self::SessionAssetUpdated(_)
@@ -11427,6 +11485,7 @@ pub enum EventKind {
     FormCancelled,
     WebsearchUpdated,
     ExperimentalPushUpdated,
+    ExperimentalTelegramUpdated,
     ArtifactUpdated,
     SessionAssetAdded,
     SessionAssetUpdated,
@@ -11454,7 +11513,7 @@ pub enum EventKind {
 
 impl EventKind {
     /// How many kinds there are, `Unknown` included.
-    pub const COUNT: usize = 111;
+    pub const COUNT: usize = 112;
 
     /// The kind an event whose `type` is `tag` decodes to.
     pub fn from_tag(tag: &str) -> Self {
@@ -11547,6 +11606,7 @@ impl EventKind {
             "form.cancelled" => Self::FormCancelled,
             "websearch.updated" => Self::WebsearchUpdated,
             "experimental.push.updated" => Self::ExperimentalPushUpdated,
+            "experimental.telegram.updated" => Self::ExperimentalTelegramUpdated,
             "artifact.updated" => Self::ArtifactUpdated,
             "session.asset.added" => Self::SessionAssetAdded,
             "session.asset.updated" => Self::SessionAssetUpdated,
@@ -11671,6 +11731,7 @@ impl V2Event {
             Self::FormCancelled(_) => EventKind::FormCancelled,
             Self::WebsearchUpdated(_) => EventKind::WebsearchUpdated,
             Self::ExperimentalPushUpdated(_) => EventKind::ExperimentalPushUpdated,
+            Self::ExperimentalTelegramUpdated(_) => EventKind::ExperimentalTelegramUpdated,
             Self::ArtifactUpdated(_) => EventKind::ArtifactUpdated,
             Self::SessionAssetAdded(_) => EventKind::SessionAssetAdded,
             Self::SessionAssetUpdated(_) => EventKind::SessionAssetUpdated,
@@ -13380,6 +13441,107 @@ pub struct ExperimentalSpaceUnsubscribeInput {
     pub spaces: Vec<SpaceName>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TelegramStatusOff {
+    pub r#type: tag::Off,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TelegramStatusConnecting {
+    pub r#type: tag::Connecting,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TelegramStatusConnected {
+    pub r#type: tag::Connected,
+    pub bot: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    pub topics: bool,
+    pub limited: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TelegramStatusStandby {
+    pub r#type: tag::Standby,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TelegramStatusFailed {
+    pub r#type: tag::Failed,
+    pub message: String,
+}
+
+/// `Telegram.Status`, tagged by `type`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum TelegramStatus {
+    Off(TelegramStatusOff),
+    Connecting(TelegramStatusConnecting),
+    Connected(TelegramStatusConnected),
+    Standby(TelegramStatusStandby),
+    Failed(TelegramStatusFailed),
+    /// A member this client does not know, kept as it arrived.
+    Unknown(serde_json::Value),
+}
+
+impl<'de> Deserialize<'de> for TelegramStatus {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::de::union(deserializer, Self::from_raw)
+    }
+}
+
+impl TelegramStatus {
+    pub fn from_raw(raw: &crate::de::Raw) -> Result<Self, serde_json::Error> {
+        match raw.field("type").as_str() {
+            Some("off") => raw.variant().map(Self::Off),
+            Some("connecting") => raw.variant().map(Self::Connecting),
+            Some("connected") => raw.variant().map(Self::Connected),
+            Some("standby") => raw.variant().map(Self::Standby),
+            Some("failed") => raw.variant().map(Self::Failed),
+            _ => raw.unknown().map(Self::Unknown),
+        }
+    }
+}
+
+impl TelegramStatus {
+    /// The `type` tag, also of an unknown member.
+    pub fn tag(&self) -> &str {
+        match self {
+            Self::Off(value) => value.r#type.as_str(),
+            Self::Connecting(value) => value.r#type.as_str(),
+            Self::Connected(value) => value.r#type.as_str(),
+            Self::Standby(value) => value.r#type.as_str(),
+            Self::Failed(value) => value.r#type.as_str(),
+            Self::Unknown(value) => value.get("type").and_then(serde_json::Value::as_str).unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TelegramInfo {
+    pub enabled: bool,
+    #[serde(rename = "hasToken")]
+    pub has_token: bool,
+    #[serde(rename = "groupID", default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
+    pub status: TelegramStatus,
+}
+
+/// Output of `Client::experimental_telegram_get`.
+pub type ExperimentalTelegramGetOutput = TelegramInfo;
+
+/// Input of `Client::experimental_telegram_update`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTelegramUpdateInput {
+    pub enabled: Option<bool>,
+    pub token: Option<Option<String>>,
+    pub group_id: Option<Option<String>>,
+}
+
+/// Output of `Client::experimental_telegram_update`.
+pub type ExperimentalTelegramUpdateOutput = TelegramInfo;
+
 /// Output of `Client::experimental_location_scratch`.
 pub type ExperimentalLocationScratchOutput = LocationPublicRef;
 
@@ -15010,6 +15172,10 @@ pub struct ConfigEntryDocumentInfoExperimental {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar_multi_select: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_encryption: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub telegram: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_secrets: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video_generate: Option<ConfigEntryDocumentInfoExperimentalVideoGenerate>,
@@ -15985,30 +16151,30 @@ pub mod tag {
         Blob = "blob", Boolean = "boolean", Builtin = "builtin", Busy = "busy", Cancelled = "cancelled",
         Choice = "choice", Code = "code", Codemode = "codemode", Command = "command",
         CommandUpdated = "command.updated", Compaction = "compaction", Complete = "complete", Completed = "completed",
-        ConfigUpdated = "config.updated", Connected = "connected", Credential = "credential",
+        ConfigUpdated = "config.updated", Connected = "connected", Connecting = "connecting", Credential = "credential",
         CredentialSwitched = "credential.switched", CredentialUpdated = "credential.updated", Cron = "cron",
         Delta = "delta", Detail = "detail", Directory = "directory", Disabled = "disabled", Document = "document",
         Env = "env", EnvSecretUpdated = "env_secret.updated", Error = "error", Event = "event", Every = "every",
         ExperimentalJobUpdated = "experimental.job.updated", ExperimentalMcpEvent = "experimental.mcp.event",
         ExperimentalPushUpdated = "experimental.push.updated", ExperimentalSpaceDeleted = "experimental.space.deleted",
         ExperimentalSpaceResync = "experimental.space.resync", ExperimentalSpaceUpdated = "experimental.space.updated",
-        Expired = "expired", External = "external", Failed = "failed", File = "file",
-        FilesystemChanged = "filesystem.changed", FormCancelled = "form.cancelled", FormCreated = "form.created",
-        FormReplied = "form.replied", Git = "git", Idle = "idle", Image = "image", Incompatible = "incompatible",
-        Inline = "inline", InstallationUpdateAvailable = "installation.update-available",
+        ExperimentalTelegramUpdated = "experimental.telegram.updated", Expired = "expired", External = "external",
+        Failed = "failed", File = "file", FilesystemChanged = "filesystem.changed", FormCancelled = "form.cancelled",
+        FormCreated = "form.created", FormReplied = "form.replied", Git = "git", Idle = "idle", Image = "image",
+        Incompatible = "incompatible", Inline = "inline", InstallationUpdateAvailable = "installation.update-available",
         InstallationUpdated = "installation.updated", Integer = "integer", IntegrationUpdated = "integration.updated",
         Iroh = "iroh", Json = "json", Key = "key", Local = "local", LocationShutdown = "location.shutdown",
         LocationSwitched = "location-switched", LogSynced = "log.synced", McpResourcesChanged = "mcp.resources.changed",
         McpStatusChanged = "mcp.status.changed", ModelSwitched = "model-switched", ModelUpdated = "model.updated",
         ModelsDevRefreshed = "models-dev.refreshed", Move = "move", Multiselect = "multiselect", Native = "native",
-        NeedsAuth = "needs_auth", None = "none", Number = "number", Oauth = "oauth", Offline = "offline", Oidc = "oidc",
-        Online = "online", Package = "package", Pending = "pending", PermissionAsked = "permission.asked",
-        PermissionReplied = "permission.replied", PersistentPtyAdded = "persistent-pty.added",
-        PersistentPtyRemoved = "persistent-pty.removed", PersistentPtyUpdated = "persistent-pty.updated",
-        PluginUpdated = "plugin.updated", Predicate = "predicate", ProjectUpdated = "project.updated",
-        Prompt = "prompt", ProtocolError = "protocol-error", ProtocolMismatch = "protocol-mismatch",
-        ProviderUpdated = "provider.updated", PtyCreated = "pty.created", PtyDeleted = "pty.deleted",
-        PtyExited = "pty.exited", PtyUpdated = "pty.updated", Reasoning = "reasoning",
+        NeedsAuth = "needs_auth", None = "none", Number = "number", Oauth = "oauth", Off = "off", Offline = "offline",
+        Oidc = "oidc", Online = "online", Package = "package", Pending = "pending",
+        PermissionAsked = "permission.asked", PermissionReplied = "permission.replied",
+        PersistentPtyAdded = "persistent-pty.added", PersistentPtyRemoved = "persistent-pty.removed",
+        PersistentPtyUpdated = "persistent-pty.updated", PluginUpdated = "plugin.updated", Predicate = "predicate",
+        ProjectUpdated = "project.updated", Prompt = "prompt", ProtocolError = "protocol-error",
+        ProtocolMismatch = "protocol-mismatch", ProviderUpdated = "provider.updated", PtyCreated = "pty.created",
+        PtyDeleted = "pty.deleted", PtyExited = "pty.exited", PtyUpdated = "pty.updated", Reasoning = "reasoning",
         ReferenceUpdated = "reference.updated", Remote = "remote", Retry = "retry", Running = "running",
         Score = "score", Sdk = "sdk", ServerConnected = "server.connected",
         SessionAgentSelected = "session.agent.selected", SessionArchived = "session.archived",
@@ -16045,9 +16211,9 @@ pub mod tag {
         SessionUsageRecorded = "session.usage.recorded", SessionUsageUpdated = "session.usage.updated",
         SessionViewed = "session.viewed", Shell = "shell", ShellCreated = "shell.created",
         ShellDeleted = "shell.deleted", ShellExited = "shell.exited", Skill = "skill", SkillUpdated = "skill.updated",
-        Snapshot = "snapshot", Streaming = "streaming", String = "string", Subagent = "subagent", Summary = "summary",
-        Synthetic = "synthetic", System = "system", Text = "text", Through = "through", Tool = "tool",
-        TuiCommandExecute = "tui.command.execute", TuiPromptAppend = "tui.prompt.append",
+        Snapshot = "snapshot", Standby = "standby", Streaming = "streaming", String = "string", Subagent = "subagent",
+        Summary = "summary", Synthetic = "synthetic", System = "system", Text = "text", Through = "through",
+        Tool = "tool", TuiCommandExecute = "tui.command.execute", TuiPromptAppend = "tui.prompt.append",
         TuiSessionSelect = "tui.session.select", TuiToastShow = "tui.toast.show", Unpaired = "unpaired", Uri = "uri",
         Url = "url", User = "user", VcsBranchUpdated = "vcs.branch.updated", Video = "video", Webrtc = "webrtc",
         WebsearchUpdated = "websearch.updated", Websocket = "websocket", WorktreeResolved = "worktree.resolved",

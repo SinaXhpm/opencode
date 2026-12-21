@@ -117,6 +117,7 @@ export const IntegrationHandler = HttpApiBuilder.group(Api, "server.integration"
               key: ctx.payload.key,
               answer: ctx.payload.answer,
               label: ctx.payload.label,
+              proxy: ctx.payload.experimental?.proxy,
             }),
           )
           return HttpApiSchema.NoContent.make()
@@ -138,6 +139,7 @@ export const IntegrationHandler = HttpApiBuilder.group(Api, "server.integration"
               methodID: ctx.payload.methodID,
               answer: ctx.payload.answer,
               label: ctx.payload.label,
+              proxy: ctx.payload.experimental?.proxy,
             }),
           )
           return HttpApiSchema.NoContent.make()
@@ -155,6 +157,7 @@ export const IntegrationHandler = HttpApiBuilder.group(Api, "server.integration"
                 methodID: ctx.payload.methodID,
                 answer: ctx.payload.answer,
                 label: ctx.payload.label,
+                proxy: ctx.payload.experimental?.proxy,
               }),
             ),
           )

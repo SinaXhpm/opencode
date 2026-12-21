@@ -197,10 +197,10 @@ const memoryCredentials = (initial: Credential.Info[] = []) => {
     list: (integration) =>
       Effect.sync(() => Array.from(rows.values()).filter((row) => row.integrationID === integration)),
     get: (key) => Effect.sync(() => rows.get(key)),
-    update: (key, updates) =>
+    update: (key, { proxy, ...updates }) =>
       Effect.sync(() => {
         const row = rows.get(key)
-        if (row) rows.set(key, new Credential.Info({ ...row, ...updates }))
+        if (row) rows.set(key, new Credential.Info({ ...row, ...updates, ...(proxy ? { proxy } : {}) }))
       }),
     remove: (key) => Effect.sync(() => void rows.delete(key)),
   })

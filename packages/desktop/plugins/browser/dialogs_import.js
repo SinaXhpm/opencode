@@ -513,6 +513,49 @@ function create(deps) {
         refresh();
     }
 
+    // Settings > Browser's Export and Import browser data: the plugin asks for the password, and the
+    // native side asks where to save or which file to read, stops the engine, does the work and brings
+    // the tabs back (`profile_backup.rs`). The answer is `{ ok, files }`, `{ error }` or `{ cancelled }`.
+    let backupBusy = false;
+    let backupNoticeText = null;
+    async function runProfileBackup(exporting) {
+        if (backupBusy || typeof Browser.ExportProfileAsync !== "function") {
+            return;
+        }
+        const label = I18n.T(exporting ? "settings.backup.export" : "settings.backup.import");
+        const title = I18n.T(exporting ? "settings.backup.export.title" : "settings.backup.import.title");
+        const ask = (body) => Dialog.PromptAsync({ title, body, secret: true, confirmLabel: label });
+        const password = await ask(I18n.T(exporting ? "settings.backup.export.body" : "settings.backup.import.body"));
+        if (typeof password !== "string" || password === "") {
+            return;
+        }
+        if (exporting && (await ask(I18n.T("settings.backup.repeat"))) !== password) {
+            backupNoticeText = I18n.T("settings.backup.error.mismatch");
+            refreshSettings();
+            return;
+        }
+        backupBusy = true;
+        backupNoticeText = null;
+        refreshSettings();
+        let res = null;
+        try {
+            res = exporting
+                ? await Browser.ExportProfileAsync(title, password)
+                : await Browser.ImportProfileAsync(title, password);
+        } catch (_e) {
+            res = { error: "failed" };
+        }
+        backupBusy = false;
+        if (res != null && res.ok === true) {
+            backupNoticeText = I18n.T(exporting ? "settings.backup.exported" : "settings.backup.imported", { count: res.files });
+        } else if (res != null && typeof res.error === "string") {
+            const known = ["busy", "password", "unsupported", "empty", "read", "write", "kind", "format"];
+            backupNoticeText = I18n.T(`settings.backup.error.${known.includes(res.error) ? res.error : "failed"}`);
+        }
+        refreshSettings();
+        refresh();
+    }
+
     function renderClearConfirm(view) {
         return getSettings().renderClearConfirm(I18n, view, () => {
             Dialog.Close();
@@ -676,6 +719,11 @@ function create(deps) {
                 }
             },
             clearing: () => clearing,
+            backupSupported: () => typeof Browser.ExportProfileAsync === "function",
+            backupBusy: () => backupBusy,
+            backupNotice: () => backupNoticeText,
+            exportProfile: () => task.spawn(() => runProfileBackup(true)),
+            importProfile: () => task.spawn(() => runProfileBackup(false)),
             requestClearBrowsingData: () => {
                 Dialog.Open("clear-data");
             },

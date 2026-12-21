@@ -209,15 +209,16 @@ const headless = (app: App.Info) =>
           url: `${issuer}/codex/device`,
           instructions: `Enter code: ${device.user_code}`,
           callback: Effect.gen(function* () {
+            const pollURL = `${issuer}/api/accounts/deviceauth/token`
+            // The poll fetches the account's authorization code, so through the proxy it's being signed in with.
+            const poll = yield* Credential.requestInit(pollURL, {
+              method: "POST",
+              headers: headers("application/json", app),
+              body: JSON.stringify({ device_auth_id: device.device_auth_id, user_code: device.user_code }),
+            })
             while (true) {
               const response = yield* Effect.tryPromise({
-                try: (signal) =>
-                  fetch(`${issuer}/api/accounts/deviceauth/token`, {
-                    method: "POST",
-                    headers: headers("application/json", app),
-                    body: JSON.stringify({ device_auth_id: device.device_auth_id, user_code: device.user_code }),
-                    signal,
-                  }),
+                try: (signal) => fetch(pollURL, { ...poll, signal }),
                 catch: (cause) => cause,
               })
               if (response.ok) {
@@ -553,13 +554,17 @@ function refresh(methodID: Integration.MethodID, value: Pick<Credential.OAuth, "
 }
 
 function request<A>(url: string, init: RequestInit) {
-  return Effect.tryPromise({
-    try: async (signal) => {
-      const response = await fetch(url, { ...init, signal })
-      if (!response.ok) throw new Error(`Request failed: ${response.status}`)
-      return response.json() as Promise<A>
-    },
-    catch: (cause) => cause,
+  return Effect.gen(function* () {
+    // A sign-in or renewal goes through the account's proxy, as the shared HTTP client's requests do.
+    const sent = yield* Credential.requestInit(url, init)
+    return yield* Effect.tryPromise({
+      try: async (signal) => {
+        const response = await fetch(url, { ...sent, signal })
+        if (!response.ok) throw new Error(`Request failed: ${response.status}`)
+        return response.json() as Promise<A>
+      },
+      catch: (cause) => cause,
+    })
   })
 }
 

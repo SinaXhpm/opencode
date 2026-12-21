@@ -3,7 +3,7 @@ import { Context, Effect, Layer, Option } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
 import { Socket } from "effect/socket"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
-import { httpClient } from "@opencode/util/effect/app-node-platform"
+import { httpClient, LayerNodePlatform } from "@opencode/util/effect/app-node-platform"
 import { ClientTls } from "#client-tls"
 import { App } from "../app.js"
 import { WebSocketConstructor } from "./websocket-constructor.js"
@@ -38,7 +38,15 @@ const withClientCertificate = Layer.effect(
               description: "Client certificates aren't supported on this runtime",
             }),
           })
-        const init: RequestInit = Option.getOrElse(yield* Effect.serviceOption(FetchHttpClient.RequestInit), () => ({}))
+        const current: RequestInit = Option.getOrElse(yield* Effect.serviceOption(FetchHttpClient.RequestInit), () => ({}))
+        // This sends on its own fetch rather than the shared client's, so it applies an account's proxy itself.
+        const proxy = yield* LayerNodePlatform.CurrentProxy
+        const proxied = proxy === undefined ? { init: current } : LayerNodePlatform.withProxy(current, proxy, request.url)
+        if ("refused" in proxied)
+          return yield* new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request, description: proxied.refused }),
+          })
+        const init = proxied.init
         return yield* HttpClient.execute(request).pipe(
           Effect.provide(FetchHttpClient.layer),
           Effect.provideService(FetchHttpClient.Fetch, sender.fetch),

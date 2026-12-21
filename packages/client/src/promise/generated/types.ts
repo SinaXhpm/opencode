@@ -501,6 +501,13 @@ export type SpaceCursor = string
 
 export type SpaceEpoch = string
 
+export type TelegramStatus =
+  | { type: "off" }
+  | { type: "connecting" }
+  | { type: "connected"; bot: string; group?: string; topics: boolean; limited: boolean }
+  | { type: "standby" }
+  | { type: "failed"; message: string }
+
 export type ReferenceGitSource = { type: "git"; repository: string; branch?: string }
 
 export type VcsBranch = { current?: string; default?: string }
@@ -1079,7 +1086,7 @@ export type ConnectionCredentialInfo = {
   label: string
   method: "key" | "oauth" | "external"
   status?: ConnectionStatus
-  experimental?: { identity?: string }
+  experimental?: { identity?: string; proxy?: string }
 }
 
 export type ConnectionEnvInfo = { type: "env"; name: string; status?: ConnectionStatus }
@@ -1360,6 +1367,8 @@ export type MachineUpdateResult = {
 export type PushDeviceSettings = { default: PushLevel }
 
 export type PushBell = { level: PushLevel; until?: number }
+
+export type TelegramInfo = { enabled: boolean; hasToken: boolean; groupID?: string; status: TelegramStatus }
 
 export type VcsInfo = { provider?: string; branch: VcsBranch }
 
@@ -2435,6 +2444,15 @@ export type ExperimentalPushUpdated = {
   data: {}
 }
 
+export type ExperimentalTelegramUpdated = {
+  id: EventID
+  created: number
+  metadata?: { [x: string]: any }
+  type: "experimental.telegram.updated"
+  location?: LocationRef
+  data: {}
+}
+
 export type ArtifactUpdated = {
   id: EventID
   created: number
@@ -3202,6 +3220,8 @@ export type ConfigEntry =
           mcp_apps?: boolean
           no_project?: boolean
           sidebar_multi_select?: boolean
+          credential_encryption?: boolean
+          telegram?: boolean
           env_secrets?: boolean
           video_generate?:
             | boolean
@@ -3327,6 +3347,7 @@ export type CredentialEntry = {
   label: string
   active: boolean
   value: CredentialValue
+  experimental?: { proxy?: string }
 }
 
 export type ExperimentalJobUpdated = {
@@ -3656,6 +3677,7 @@ export type V2Event =
   | FormCancelled
   | WebsearchUpdated
   | ExperimentalPushUpdated
+  | ExperimentalTelegramUpdated
   | ArtifactUpdated
   | SessionAssetAdded
   | SessionAssetUpdated
@@ -4885,6 +4907,7 @@ export type IntegrationConnectKeyInput = {
   readonly key: string
   readonly answer?: { readonly [x: string]: string | number | boolean | ReadonlyArray<string> } | undefined
   readonly label?: string | undefined
+  readonly experimental?: { readonly proxy?: string | undefined } | undefined
 }
 
 export type IntegrationConnectKeyOutput = void
@@ -4895,6 +4918,7 @@ export type IntegrationConnectExternalInput = {
   readonly methodID: string
   readonly answer?: { readonly [x: string]: string | number | boolean | ReadonlyArray<string> } | undefined
   readonly label?: string | undefined
+  readonly experimental?: { readonly proxy?: string | undefined } | undefined
 }
 
 export type IntegrationConnectExternalOutput = void
@@ -4905,6 +4929,7 @@ export type IntegrationOauthConnectInput = {
   readonly methodID: string
   readonly answer?: { readonly [x: string]: string | number | boolean | ReadonlyArray<string> } | undefined
   readonly label?: string | undefined
+  readonly experimental?: { readonly proxy?: string | undefined } | undefined
 }
 
 export type IntegrationOauthConnectOutput = { location: LocationPublicRef; data: IntegrationAttempt }
@@ -5080,11 +5105,16 @@ export type CredentialCreateInput = {
     | { readonly type: "key"; readonly key: string; readonly metadata?: { readonly [x: string]: JsonValue } }
     | { readonly type: "external"; readonly methodID: string; readonly metadata?: { readonly [x: string]: JsonValue } }
   readonly activate?: boolean | undefined
+  readonly experimental?: { readonly proxy?: string } | undefined
 }
 
 export type CredentialCreateOutput = { data: CredentialEntry }["data"]
 
-export type CredentialUpdateInput = { readonly credentialID: string; readonly label: string }
+export type CredentialUpdateInput = {
+  readonly credentialID: string
+  readonly label?: string | undefined
+  readonly experimental?: { readonly proxy?: string | null | undefined } | undefined
+}
 
 export type CredentialUpdateOutput = void
 
@@ -5325,6 +5355,7 @@ export type EventSubscribeInput = {
         | "form.cancelled"
         | "websearch.updated"
         | "experimental.push.updated"
+        | "experimental.telegram.updated"
         | "artifact.updated"
         | "session.asset.added"
         | "session.asset.updated"
@@ -5795,6 +5826,16 @@ export type ExperimentalSpaceUnsubscribeInput = { readonly stream: string; reado
 export type ExperimentalSpaceUnsubscribeOutput = void
 
 export type ExperimentalSpaceResetOutput = void
+
+export type ExperimentalTelegramGetOutput = { data: TelegramInfo }["data"]
+
+export type ExperimentalTelegramUpdateInput = {
+  readonly enabled?: boolean | undefined
+  readonly token?: string | null | undefined
+  readonly groupID?: string | null | undefined
+}
+
+export type ExperimentalTelegramUpdateOutput = { data: TelegramInfo }["data"]
 
 export type ExperimentalLocationScratchOutput = LocationPublicRef
 

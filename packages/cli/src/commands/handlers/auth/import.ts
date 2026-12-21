@@ -1,12 +1,13 @@
 import { EOL } from "node:os"
 import { isConflictError, type CredentialCreateInput } from "@opencode/client"
 import { CredentialLegacy } from "@opencode/schema/credential-legacy"
+import { Vault } from "@opencode/util/vault"
 import { Effect, Option, Schema } from "effect"
 import { Commands } from "../../commands"
 import { Runtime } from "../../../framework/runtime"
-import { createClient, request } from "./shared"
+import { createClient, exportPassword, request } from "./shared"
 import { errorMessage } from "../../../util/error"
-import { readStdin } from "../../../util/io"
+import { readStdinBytes } from "../../../util/io"
 
 export default Runtime.handler(
   Commands.commands.auth.commands.import,
@@ -15,7 +16,10 @@ export default Runtime.handler(
       const file = Option.getOrUndefined(input.file)
       if (!file && process.stdin.isTTY)
         return yield* Effect.fail(new Error("Pipe auth export output into stdin or pass a file to import"))
-      const text = yield* request(() => (file ? Bun.file(file).text() : readStdin()))
+      const bytes = yield* request(() => (file ? Bun.file(file).bytes() : readStdinBytes()))
+      const text = Vault.is(bytes)
+        ? (yield* openExport(bytes)).toString("utf8")
+        : Buffer.from(bytes).toString("utf8")
       const credentials = yield* Schema.decodeUnknownEffect(
         Schema.fromJsonString(Schema.Array(CredentialLegacy.Entry)),
       )(text)
@@ -35,6 +39,7 @@ export default Runtime.handler(
               value: credential.value as CredentialCreateInput["value"],
               // Keep the destination's current selections; only integrations new to it adopt the exported selection.
               activate: credential.active && !integrations.has(credential.integrationID),
+              ...(credential.experimental?.proxy ? { experimental: { proxy: credential.experimental.proxy } } : {}),
             },
             { signal },
           ),
@@ -52,9 +57,17 @@ export default Runtime.handler(
     },
     Effect.catch((error) =>
       Effect.sync(() => {
-        process.stderr.write(errorMessage(error) + EOL)
+        process.stderr.write((typeof error === "symbol" ? "Cancelled" : errorMessage(error)) + EOL)
         process.exitCode = 1
       }),
     ),
   ),
 )
+
+const openExport = Effect.fn("cli.auth.import.open")(function* (data: Uint8Array) {
+  const password = yield* exportPassword({ choose: false })
+  return yield* Effect.tryPromise({
+    try: () => Vault.open({ kind: "accounts", password, data }),
+    catch: (error) => error,
+  })
+})

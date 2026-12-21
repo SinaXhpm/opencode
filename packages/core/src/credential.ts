@@ -1,6 +1,6 @@
 export * as Credential from "./credential.js"
 
-import { asc, desc, eq, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, type SQL } from "drizzle-orm"
 import { Cause, Clock, Context, Duration, Effect, Fiber, Layer, Schema } from "effect"
 import { Credential } from "@opencode/schema/credential"
 import { CredentialLegacy } from "@opencode/schema/credential-legacy"
@@ -8,8 +8,10 @@ import { Integration } from "@opencode/schema/integration"
 import { Database } from "./database/database.js"
 import { Bus } from "./bus.js"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
+import { LayerNodePlatform } from "@opencode/util/effect/app-node-platform"
 import { EffectFlock } from "@opencode/util/effect-flock"
 import { CredentialTable } from "./credential/sql.js"
+import { CredentialKey } from "./credential/key.js"
 import { ErrorSummary } from "./util/error-summary.js"
 
 export const ID = Credential.ID
@@ -38,7 +40,53 @@ export class Info extends Schema.Class<Info>("Credential.Info")({
   integrationID: Integration.ID,
   label: Schema.String,
   value: Value,
+  /** The HTTP or HTTPS proxy the account's own requests go through, instead of the server's. */
+  proxy: Schema.optionalKey(Schema.String),
 }) {}
+
+/**
+ * The proxy of the account whose requests run inside it: its sign-in, token renewal or revocation. The shared HTTP
+ * client sends through it; a provider calling `fetch` itself reads it and passes it on.
+ */
+export const CurrentProxy = LayerNodePlatform.CurrentProxy
+
+/**
+ * `init` for a request to `url` through the proxy of the account it runs for, for a provider that calls `fetch`
+ * itself. Fails when the request would go around the proxy.
+ */
+export const requestInit = Effect.fnUntraced(function* (url: string | URL, init: RequestInit) {
+  const proxy = yield* CurrentProxy
+  if (proxy === undefined) return init
+  const proxied = LayerNodePlatform.withProxy(init, proxy, url)
+  if ("refused" in proxied) return yield* Effect.fail(new Error(proxied.refused))
+  return proxied.init
+})
+
+/**
+ * The integrations whose every request for an account goes through its proxy: sign-in, renewal and revocation, model
+ * calls, and the lookups and helpers their plugins send with its token. Others send some requests on the server's
+ * own route (model lists, web search, MCP sessions, voice), and a proxy that covers only some of an account's requests
+ * would leak the rest, so they can't take one. Add one only after checking every request its plugin makes.
+ */
+export const proxyIntegrations: ReadonlySet<string> = new Set(["openai", "anthropic", "claude-agent", "github-copilot"])
+
+/**
+ * Why `proxy` can't carry the requests of an account of `integrationID`, if it can't: the integration must be one of
+ * `proxyIntegrations`, and the proxy an `http://` or `https://` URL of a host, since the server's HTTP stack has no
+ * SOCKS support.
+ */
+export function proxyError(integrationID: string, proxy: string) {
+  if (!proxyIntegrations.has(integrationID))
+    return `${integrationID} sends some of an account's requests outside its proxy, so its accounts can't use one`
+  const url = URL.parse(proxy)
+  if (!url) return `Not a proxy URL: ${proxy}`
+  if (url.protocol !== "http:" && url.protocol !== "https:")
+    return `Only HTTP and HTTPS proxies are supported, not ${url.protocol.slice(0, -1)}`
+  if (!url.hostname) return `The proxy URL names no host: ${proxy}`
+  if ((url.pathname !== "/" && url.pathname !== "") || url.search || url.hash)
+    return `A proxy URL is a host and port only: ${proxy}`
+  return undefined
+}
 
 export interface Interface {
   /** Returns every stored credential. */
@@ -71,11 +119,15 @@ export interface Interface {
     readonly value: Value
     readonly label?: string
     readonly activate?: boolean
+    readonly proxy?: string
   }) => Effect.Effect<Info>
   /** Selects a stored credential for its integration. */
   readonly activate: (id: ID) => Effect.Effect<void>
-  /** Updates the label or secret value of a stored credential. */
-  readonly update: (id: ID, updates: Partial<Pick<Info, "label" | "value">>) => Effect.Effect<void>
+  /** Updates the label, secret value or proxy of a stored credential; a `null` proxy removes it. */
+  readonly update: (
+    id: ID,
+    updates: Partial<Pick<Info, "label" | "value">> & { readonly proxy?: string | null },
+  ) => Effect.Effect<void>
   /** Removes a stored credential. */
   readonly remove: (id: ID) => Effect.Effect<void>
 }
@@ -88,24 +140,52 @@ const layer = Layer.effect(
     const db = (yield* Database.Service).db
     const bus = yield* Bus.Service
     const flock = yield* EffectFlock.Service
+    const keys = yield* CredentialKey.Service
     const scope = yield* Effect.scope
     const pending = new Map<ID, Fiber.Fiber<OAuth | undefined, unknown>>()
     // Rows written before v2.1 may carry the old key credential shape.
     const decode = Schema.decodeUnknownSync(CredentialLegacy.Value)
-    const stored = (row: typeof CredentialTable.$inferSelect) => {
+    const decodeSealed = Schema.decodeUnknownSync(Schema.fromJsonString(CredentialLegacy.Value))
+    const unreadable = new Set<ID>()
+    const stored = Effect.fnUntraced(function* (row: Row) {
       if (!row.integration_id) return
+      const plain = decode(row.value)
+      const value = row.secret && withoutSecrets(plain) ? yield* openValue(row.id, row.secret, plain) : plain
+      const proxy =
+        row.proxy && CredentialKey.isSealed(row.proxy) ? yield* keys.open(row.proxy, field(row.id, "proxy")) : row.proxy
       return new Info({
         id: row.id,
         integrationID: row.integration_id,
         label: row.label,
-        value: decode(row.value),
+        value,
+        ...(proxy ? { proxy } : {}),
       })
-    }
-    const storedRows = (rows: ReadonlyArray<typeof CredentialTable.$inferSelect>) =>
-      rows.flatMap((row) => {
-        const credential = stored(row)
-        return credential ? [credential] : []
+    })
+    // Without the key that sealed it (the credential store was reset, or the database came from another machine) a
+    // credential reads as the copy without secrets: signed out, until it is signed in again or removed.
+    const openValue = (id: ID, secret: string, fallback: Value) =>
+      Effect.flatMap(keys.open(secret, field(id, "value")), (plaintext) => {
+        if (plaintext !== undefined) return Effect.succeed(decodeSealed(plaintext))
+        if (unreadable.has(id)) return Effect.succeed(fallback)
+        unreadable.add(id)
+        return Effect.logWarning("credential unreadable", { credentialID: id, reason: "key_mismatch" }).pipe(
+          Effect.as(fallback),
+        )
       })
+    // The columns that store a value: sealed, with a copy without secrets for older releases, while encrypting.
+    const valueColumns = (id: ID, value: Value) =>
+      keys.encrypt
+        ? Effect.map(keys.seal(JSON.stringify(value), field(id, "value")), (secret) => ({
+            value: secretless(value),
+            secret,
+          }))
+        : Effect.succeed({ value, secret: null })
+    const proxyColumn = (id: ID, proxy: string | null) =>
+      proxy && keys.encrypt ? keys.seal(proxy, field(id, "proxy")) : Effect.succeed(proxy)
+    const storedRows = (rows: ReadonlyArray<Row>) =>
+      Effect.map(Effect.forEach(rows, stored), (credentials) =>
+        credentials.filter((credential): credential is Info => credential !== undefined),
+      )
     const rows = (where?: SQL) =>
       db
         .select()
@@ -113,7 +193,7 @@ const layer = Layer.effect(
         .where(where)
         .orderBy(asc(CredentialTable.active), asc(CredentialTable.time_created), asc(CredentialTable.id))
         .all()
-        .pipe(Effect.orDie, Effect.map(storedRows))
+        .pipe(Effect.orDie, Effect.flatMap(storedRows))
     type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
     const currentActive = (tx: Transaction, integrationID: Integration.ID) =>
       tx
@@ -167,7 +247,11 @@ const layer = Layer.effect(
               yield* Effect.logInfo("credential refresh skipped", { credentialID: id, reason: "already_refreshed" })
               return current.value
             }
-            const value = yield* input.refresh(current.value).pipe(Effect.timeout("30 seconds"))
+            // The renewal runs under the credential's own proxy, not the context of whichever caller started it:
+            // every caller joins this one, so a caller without the account's proxy would otherwise send it direct.
+            const value = yield* input
+              .refresh(current.value)
+              .pipe(Effect.provideService(CurrentProxy, current.proxy), Effect.timeout("30 seconds"))
             const latest = yield* service.get(id)
             if (latest?.value.type !== "oauth") return undefined
             if (latest.value.access !== current.value.access || latest.value.refresh !== current.value.refresh) {
@@ -194,7 +278,7 @@ const layer = Layer.effect(
       list: Effect.fn("Credential.list")((integrationID) => rows(eq(CredentialTable.integration_id, integrationID))),
       get: Effect.fn("Credential.get")(function* (id) {
         const row = yield* db.select().from(CredentialTable).where(eq(CredentialTable.id, id)).get().pipe(Effect.orDie)
-        return row ? stored(row) : undefined
+        return row ? yield* stored(row) : undefined
       }),
       create: Effect.fn("Credential.create")(function* (input) {
         const credential = new Info({
@@ -202,7 +286,10 @@ const layer = Layer.effect(
           integrationID: input.integrationID,
           label: input.label ?? "default",
           value: input.value,
+          ...(input.proxy ? { proxy: input.proxy } : {}),
         })
+        const columns = yield* valueColumns(credential.id, credential.value)
+        const proxy = yield* proxyColumn(credential.id, credential.proxy ?? null)
         const activated = yield* db
           .transaction((tx) =>
             Effect.gen(function* () {
@@ -218,8 +305,9 @@ const layer = Layer.effect(
                   id: credential.id,
                   integration_id: credential.integrationID,
                   label: credential.label,
-                  value: credential.value,
+                  ...columns,
                   active: activate,
+                  proxy,
                 })
                 .run()
               return activate
@@ -269,21 +357,26 @@ const layer = Layer.effect(
         }
       }),
       update: Effect.fn("Credential.update")(function* (id, updates) {
-        if (updates.label === undefined && updates.value === undefined) return
-        const credential = yield* db
-          .select({ integrationID: CredentialTable.integration_id, label: CredentialTable.label })
+        if (updates.label === undefined && updates.value === undefined && updates.proxy === undefined) return
+        const row = yield* db
+          .select()
           .from(CredentialTable)
           .where(eq(CredentialTable.id, id))
           .get()
           .pipe(logFailure("credential update lookup failed", { credentialID: id }))
-        if (!credential?.integrationID) {
+        const credential = row ? yield* stored(row) : undefined
+        if (!credential) {
           yield* Effect.logWarning("credential update skipped", { credentialID: id, reason: "credential_missing" })
           return
         }
-        if (updates.label === credential.label && updates.value === undefined) return
+        const proxyChanged = updates.proxy !== undefined && (updates.proxy ?? undefined) !== credential.proxy
+        if ((updates.label ?? credential.label) === credential.label && updates.value === undefined && !proxyChanged)
+          return
+        const columns = updates.value === undefined ? {} : yield* valueColumns(id, updates.value)
+        const proxy = proxyChanged ? { proxy: yield* proxyColumn(id, updates.proxy ?? null) } : {}
         const updated = yield* db
           .update(CredentialTable)
-          .set({ label: updates.label, value: updates.value })
+          .set({ label: updates.label, ...columns, ...proxy })
           .where(eq(CredentialTable.id, id))
           .returning({ id: CredentialTable.id })
           .get()
@@ -297,8 +390,9 @@ const layer = Layer.effect(
           integrationID: credential.integrationID,
           valueChanged: updates.value !== undefined,
           labelChanged: updates.label !== undefined && updates.label !== credential.label,
+          proxyChanged,
         })
-        if (updates.label !== undefined && updates.label !== credential.label)
+        if ((updates.label !== undefined && updates.label !== credential.label) || proxyChanged)
           yield* bus.publish(
             Event.Updated,
             { integrationID: credential.integrationID, credentialID: id },
@@ -351,8 +445,68 @@ const layer = Layer.effect(
           )
       }),
     })
+    /**
+     * Encrypts the credentials stored before encryption was turned on, and those an older release signed in to again.
+     * A row that changes meanwhile keeps its change and is encrypted at the next start.
+     */
+    const encryptStored = Effect.gen(function* () {
+      const plain = (yield* db.select().from(CredentialTable).all().pipe(Effect.orDie)).filter(
+        (row) =>
+          !row.secret || !withoutSecrets(decode(row.value)) || (row.proxy && !CredentialKey.isSealed(row.proxy)),
+      )
+      const sealed = yield* Effect.forEach(plain, (row) =>
+        Effect.gen(function* () {
+          const credential = yield* stored(row)
+          if (!credential) return 0
+          const columns = yield* valueColumns(row.id, credential.value)
+          const proxy = yield* proxyColumn(row.id, credential.proxy ?? null)
+          const updated = yield* db
+            .update(CredentialTable)
+            .set({ ...columns, proxy })
+            .where(and(eq(CredentialTable.id, row.id), eq(CredentialTable.time_updated, row.time_updated)))
+            .returning({ id: CredentialTable.id })
+            .get()
+            .pipe(Effect.orDie)
+          return updated ? 1 : 0
+        }),
+      )
+      const count = sealed.reduce((total: number, item) => total + item, 0)
+      if (count > 0) yield* Effect.logInfo("credentials encrypted", { count })
+    })
+    if (keys.encrypt)
+      yield* encryptStored.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logError("credential encryption failed", { errors: ErrorSummary.from(Cause.squash(cause)) }),
+        ),
+      )
     return service
   }),
 )
 
-export const node = makeGlobalNode({ service: Service, layer, deps: [Database.node, Bus.node, EffectFlock.node] })
+type Row = typeof CredentialTable.$inferSelect
+
+const field = (id: ID, name: "value" | "proxy") => `credential:${id}:${name}`
+
+/**
+ * What an older release reads in place of an encrypted value: the same kind of credential without its secrets or
+ * metadata, which it shows as signed out instead of failing on a shape it can't decode.
+ */
+const secretless = (value: Value): Value => {
+  if (value.type === "oauth") return { type: "oauth", methodID: value.methodID, refresh: "", access: "", expires: 0 }
+  if (value.type === "key") return { type: "key", key: "" }
+  return { type: "external", methodID: value.methodID }
+}
+
+/** Whether `value` is such a copy, as opposed to one an older release wrote with its secrets after signing in again. */
+const withoutSecrets = (value: Value) => {
+  if (value.metadata !== undefined) return false
+  if (value.type === "oauth") return !value.access && !value.refresh && value.expires === 0
+  if (value.type === "key") return !value.key
+  return true
+}
+
+export const node = makeGlobalNode({
+  service: Service,
+  layer,
+  deps: [Database.node, Bus.node, EffectFlock.node, CredentialKey.node],
+})

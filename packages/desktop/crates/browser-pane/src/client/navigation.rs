@@ -429,6 +429,15 @@ impl BrowserHost {
 
     /// The engine went away with pages open: they open again in the next one, where they were.
     #[cfg_attr(not(feature = "engine"), allow(dead_code))]
+    /// Brings this host's tabs back on a new engine after [`Self::shutdown_sidecar`] stopped the
+    /// old one for work on the profile folder (an export or import of the browser's data).
+    pub fn reopen_tabs_after_stop(&mut self) {
+        if !self.tabs.is_empty() {
+            self.requeue_tabs();
+            self.ensure_connected();
+        }
+    }
+
     pub(crate) fn requeue_tabs(&mut self) {
         let mut any = false;
         for t in &mut self.tabs {

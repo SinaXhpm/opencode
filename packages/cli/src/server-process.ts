@@ -115,6 +115,9 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
           database: {
             path: databasePath(global.data),
           },
+          // The user's own database encrypts its credentials with a key in this machine's credential store, which tests
+          // leave alone.
+          credentials: { keystore: !process.env.OPENCODE_TEST_HOME && databasePath(global.data) !== ":memory:" },
           models: {
             url: process.env.OPENCODE_MODELS_URL,
             file: process.env.OPENCODE_MODELS_PATH,

@@ -12,9 +12,11 @@ import {
   AIError,
   ProviderID,
 } from "@opencode/ai/effect"
-import { Context, Effect, Layer, Schema, Struct } from "effect"
+import { Context, Effect, Layer, Option, Schema, Struct } from "effect"
+import { LayerNodePlatform } from "@opencode/util/effect/app-node-platform"
 import { AISDK } from "./aisdk.js"
 import { AISDKNative } from "./aisdk-native.js"
+import { App } from "./app.js"
 import { Credential } from "./credential.js"
 import { Identity } from "./identity.js"
 import { Integration } from "./integration.js"
@@ -542,6 +544,28 @@ const tokenSettings = (specifier: string, token: string) => ({
   [ProviderPackages.oauthTokenKey(specifier)]: token,
 })
 
+/**
+ * The fetch a model's requests send through: an AI SDK provider's own, and for an account with a proxy, one that
+ * sends every request through it. A native package's requests otherwise take the AI HTTP client, so they keep its
+ * User-Agent here.
+ */
+const requestFetch = (model: RuntimeInfo, proxy: string | undefined, userAgent: string | undefined) => {
+  const sdk = Provider.isAISDK(model.package)
+  const own = sdk ? AISDK.requestFetch(model.settings ?? {}) : undefined
+  if (proxy === undefined) return own
+  const send = own ?? fetch
+  return Object.assign(
+    (input: Parameters<typeof fetch>[0], init?: BunFetchRequestInit) => {
+      const headers = new Headers(init?.headers)
+      if (!sdk && userAgent && !headers.has("user-agent")) headers.set("user-agent", userAgent)
+      const proxied = LayerNodePlatform.withProxy({ ...init, headers, timeout: false } as RequestInit, proxy, input)
+      if ("refused" in proxied) return Promise.reject(new Error(proxied.refused))
+      return send(input, proxied.init)
+    },
+    { preconnect: send.preconnect },
+  )
+}
+
 const unsupported = (model: RuntimeInfo) =>
   new UnsupportedPackageError({
     providerID: model.providerID,
@@ -586,6 +610,8 @@ export const layer = Layer.effect(
     const identities = yield* Identity.Service
     const npm = yield* Npm.Service
     const aisdk = yield* AISDK.Service
+    // Only a proxied account's fetch uses it, to name the app as the AI HTTP client would; tests may run without one.
+    const userAgent = Option.getOrUndefined(Option.map(yield* Effect.serviceOption(App.Service), App.useragent))
     const dependencies: Dependencies = {
       loadPackage: (specifier) => Provider.loadPackage(specifier, npm),
       loadAISDK: (model) => aisdk.model(model),
@@ -603,9 +629,14 @@ export const layer = Layer.effect(
           ? yield* integrations.connection.active(provider?.integrationID ?? Integration.ID.make(selected.providerID))
           : undefined
       const credential = connection ? yield* integrations.connection.resolve(connection) : undefined
+      const proxy = connection?.type === "credential" ? connection.experimental?.proxy : undefined
       const selectedVariant = yield* withVariant(selected, variant)
       const headers = yield* authorized(identities.headers(selectedVariant.headers))
-      const settings = Provider.mergeOverlay(provider?.settings, Provider.modelSettings(selectedVariant.settings))
+      // Claude Code sends the account's requests from its own process, which takes the proxy as a setting.
+      const settings = Provider.mergeOverlay(
+        Provider.mergeOverlay(provider?.settings, Provider.modelSettings(selectedVariant.settings)),
+        proxy !== undefined && selected.providerID === Provider.ID.claudeAgent ? { proxy } : undefined,
+      )
       const runtimeInfo: RuntimeInfo =
         named === undefined || token === undefined
           ? { ...selectedVariant, headers, settings }
@@ -628,11 +659,24 @@ export const layer = Layer.effect(
         provider,
         credential,
         credentialID: connection?.type === "credential" ? connection.id : undefined,
+        proxy,
         runtimeInfo,
       }
     })
     const load = Effect.fn("ModelResolver.resolveModel")(function* (selected: Info, variant?: VariantID) {
-      const { provider, credential, credentialID, runtimeInfo } = yield* prepare(selected, variant)
+      const { provider, credential, credentialID, proxy, runtimeInfo } = yield* prepare(selected, variant)
+      // A proxy stored before its integration lost support, or written directly, still never carries only part of the
+      // account's requests: its prompts don't go out either.
+      const integrationID = provider?.integrationID ?? selected.providerID
+      if (proxy !== undefined && !Credential.proxyIntegrations.has(integrationID))
+        return yield* new Integration.AuthorizationError({
+          cause: new Error(Credential.proxyError(integrationID, proxy)),
+        })
+      // A client certificate is presented by the AI HTTP client, which an account's own fetch goes around.
+      if (proxy !== undefined && Provider.tls(provider?.settings ?? {}) !== undefined)
+        return yield* new Integration.AuthorizationError({
+          cause: new Error(`${selected.providerID} can't use a client certificate and an account proxy together`),
+        })
       // An enabled provider without a key is a keyless host: the package gets `apiKey: false` and builds no auth. AI SDK
       // packages read their own environment, so they keep their settings.
       const keyless =
@@ -659,10 +703,12 @@ export const layer = Layer.effect(
         limit: selected.limit,
         compaction: runtimeInfo.settings?.compaction,
         cache: runtimeInfo.settings?.cache,
-        // The WebSocket transport can't present a client certificate, so `tls` keeps the model on HTTP.
-        transport: Provider.tls(provider?.settings ?? {}) ? "http" : provider?.settings?.transport,
+        // The WebSocket transport can't present a client certificate or send on an account's fetch, so `tls` and an
+        // account proxy keep the model on HTTP.
+        transport:
+          Provider.tls(provider?.settings ?? {}) || proxy !== undefined ? "http" : provider?.settings?.transport,
         chunkTimeout: Provider.timeout(provider?.settings?.chunkTimeout),
-        fetch: Provider.isAISDK(runtimeInfo.package) ? AISDK.requestFetch(runtimeInfo.settings ?? {}) : undefined,
+        fetch: requestFetch(runtimeInfo, proxy, userAgent),
       }
     })
     const loadMedia = Effect.fnUntraced(function* <K extends MediaModel["kind"]>(ref: Ref, kind: K) {
@@ -674,7 +720,12 @@ export const layer = Layer.effect(
       const info = entrypoint ? { ...found, package: entrypoint } : found
       // `@opencode/ai` exports no protocol modules, so a protocol without an entrypoint can't be loaded.
       if (info.package?.startsWith("@opencode/ai/protocols/")) return yield* unsupported(info)
-      const { provider, credential, runtimeInfo } = yield* prepare(info, ref.variant)
+      const { provider, credential, proxy, runtimeInfo } = yield* prepare(info, ref.variant)
+      // A media request takes no fetch from its model, so it would leave on the server's own route.
+      if (proxy !== undefined)
+        return yield* new Integration.AuthorizationError({
+          cause: new Error(`${kind} models don't send through an account proxy yet; use an account without one`),
+        })
       // Same no-key rule as chat in `load`.
       const keyless =
         provider?.activation === "enabled" &&

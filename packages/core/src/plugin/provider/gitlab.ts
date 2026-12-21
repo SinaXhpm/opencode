@@ -68,7 +68,9 @@ export const GitLabPlugin = define({
       const credential = stored
         ? yield* ctx.integration.connection.resolve(stored).pipe(Effect.orElseSucceed(() => undefined))
         : undefined
-      if (!stored || !credential || credential.type === "external") {
+      // Agent Platform models talk to GitLab over a WebSocket, which can't go through an account's proxy, so a proxied
+      // account neither looks them up nor lists them.
+      if (!stored || !credential || credential.type === "external" || stored.experimental?.proxy !== undefined) {
         const changed = loaded.models !== undefined || loaded.connection !== undefined
         loaded.models = undefined
         loaded.connection = undefined
@@ -304,6 +306,13 @@ export const GitLabPlugin = define({
           typeof evt.options.featureFlags === "object" && evt.options.featureFlags ? evt.options.featureFlags : {}
         const id = evt.model.modelID ?? evt.model.id
         if (id.startsWith("duo-workflow-")) {
+          const active = yield* ctx.integration.connection.active(integrationID)
+          if (active?.type === "credential" && active.experimental?.proxy !== undefined)
+            return yield* Effect.die(
+              new Error(
+                "GitLab Agent Platform models connect over a WebSocket, which can't go through this account's proxy; use an account without one",
+              ),
+            )
           const gitlab = yield* Effect.promise(() => import("gitlab-ai-provider"))
           const workflowRef =
             typeof evt.model.settings?.workflowRef === "string" ? evt.model.settings.workflowRef : undefined

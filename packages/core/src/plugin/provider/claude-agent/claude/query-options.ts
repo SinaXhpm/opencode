@@ -51,6 +51,16 @@ export function connectionEnv(connection: {
   if (typeof settings.authToken === "string") env.ANTHROPIC_AUTH_TOKEN = settings.authToken
   if (typeof settings.headerTimeout === "number") env.API_TIMEOUT_MS = String(settings.headerTimeout)
   if (typeof settings.chunkTimeout === "number") env.CLAUDE_STREAM_IDLE_TIMEOUT_MS = String(settings.chunkTimeout)
+  // The account's proxy replaces whichever one this process has, in every spelling a program may read first. An
+  // inherited NO_PROXY would send the hosts it lists around the proxy, so only loopback, which never leaves the
+  // machine, stays direct; and Claude Code's telemetry, error reports and update checks, which identify the machine
+  // across accounts, stay off.
+  if (typeof settings.proxy === "string") {
+    for (const name of ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"])
+      env[name] = settings.proxy
+    for (const name of ["NO_PROXY", "no_proxy"]) env[name] = "localhost,127.0.0.1,::1"
+    env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+  }
   // ClaudeAccounts picks the folder for each request. The login check and model list use the first.
   const dirs = configDirs(settings.configDir)
   if (dirs.length > 0) env.CLAUDE_CONFIG_DIR = dirs[0]

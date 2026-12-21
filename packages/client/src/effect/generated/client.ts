@@ -351,6 +351,9 @@ import type {
   ExperimentalSpaceUnsubscribeInput,
   ExperimentalSpaceUnsubscribeOutput,
   ExperimentalSpaceResetOutput,
+  ExperimentalTelegramGetOutput,
+  ExperimentalTelegramUpdateInput,
+  ExperimentalTelegramUpdateOutput,
   ExperimentalLocationScratchOutput,
   ShellListInput,
   ShellListOutput,
@@ -1224,7 +1227,12 @@ const EndpointIntegrationConnectKey = (raw: RawClient["server.integration"]) => 
     raw["integration.connect.key"]({
       params: { integrationID: input["integrationID"] },
       query: { location: input["location"] },
-      payload: { key: input["key"], answer: input["answer"], label: input["label"] },
+      payload: {
+        key: input["key"],
+        answer: input["answer"],
+        label: input["label"],
+        experimental: input["experimental"],
+      },
     }).pipe(Effect.mapError(mapClientError)),
   )
 
@@ -1234,7 +1242,12 @@ const EndpointIntegrationConnectExternal =
       raw["integration.connect.external"]({
         params: { integrationID: input["integrationID"] },
         query: { location: input["location"] },
-        payload: { methodID: input["methodID"], answer: input["answer"], label: input["label"] },
+        payload: {
+          methodID: input["methodID"],
+          answer: input["answer"],
+          label: input["label"],
+          experimental: input["experimental"],
+        },
       }).pipe(Effect.mapError(mapClientError)),
     )
 
@@ -1244,7 +1257,12 @@ const EndpointIntegrationOauthConnect =
       raw["integration.oauth.connect"]({
         params: { integrationID: input["integrationID"] },
         query: { location: input["location"] },
-        payload: { methodID: input["methodID"], answer: input["answer"], label: input["label"] },
+        payload: {
+          methodID: input["methodID"],
+          answer: input["answer"],
+          label: input["label"],
+          experimental: input["experimental"],
+        },
       }).pipe(Effect.mapError(mapClientError)),
     )
 
@@ -1428,6 +1446,7 @@ const EndpointCredentialCreate = (raw: RawClient["server.credential"]) => (input
         label: input["label"],
         value: input["value"],
         activate: input["activate"],
+        experimental: input["experimental"],
       },
     }).pipe(
       Effect.mapError(mapClientError),
@@ -1439,7 +1458,7 @@ const EndpointCredentialUpdate = (raw: RawClient["server.credential"]) => (input
   preserveEffect<CredentialUpdateOutput>()(
     raw["credential.update"]({
       params: { credentialID: input["credentialID"] },
-      payload: { label: input["label"] },
+      payload: { label: input["label"], experimental: input["experimental"] },
     }).pipe(Effect.mapError(mapClientError)),
   )
 
@@ -2244,6 +2263,25 @@ const EndpointExperimentalSpaceUnsubscribe =
 const EndpointExperimentalSpaceReset = (raw: RawClient["server.experimental"]) => () =>
   preserveEffect<ExperimentalSpaceResetOutput>()(raw["space.reset"]({}).pipe(Effect.mapError(mapClientError)))
 
+const EndpointExperimentalTelegramGet = (raw: RawClient["server.experimental"]) => () =>
+  preserveEffect<ExperimentalTelegramGetOutput>()(
+    raw["telegram.get"]({}).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
+const EndpointExperimentalTelegramUpdate =
+  (raw: RawClient["server.experimental"]) => (input?: ExperimentalTelegramUpdateInput) =>
+    preserveEffect<ExperimentalTelegramUpdateOutput>()(
+      raw["telegram.update"]({
+        payload: { enabled: input?.["enabled"], token: input?.["token"], groupID: input?.["groupID"] },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
 const EndpointExperimentalLocationScratch = (raw: RawClient["server.experimental"]) => () =>
   preserveEffect<ExperimentalLocationScratchOutput>()(raw["location.scratch"]({}).pipe(Effect.mapError(mapClientError)))
 
@@ -2325,6 +2363,7 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
     unsubscribe: EndpointExperimentalSpaceUnsubscribe(raw),
     reset: EndpointExperimentalSpaceReset(raw),
   },
+  telegram: { get: EndpointExperimentalTelegramGet(raw), update: EndpointExperimentalTelegramUpdate(raw) },
   location: { scratch: EndpointExperimentalLocationScratch(raw) },
 })
 

@@ -215,6 +215,8 @@ export interface Interface extends State.Transformable<Editor> {
       readonly answer?: Form.Answer
       /** User-facing label for the stored credential. */
       readonly label?: string
+      /** HTTP or HTTPS proxy the account's requests go through. */
+      readonly proxy?: string
     }) => Effect.Effect<void, AuthorizationError>
     /** Runs an external method and stores a reference configured by its form answers. */
     readonly external: (input: {
@@ -226,6 +228,8 @@ export interface Interface extends State.Transformable<Editor> {
       readonly answer?: Form.Answer
       /** User-facing label for the stored credential. */
       readonly label?: string
+      /** HTTP or HTTPS proxy the account's requests go through. */
+      readonly proxy?: string
     }) => Effect.Effect<void, AuthorizationError>
     /** Selects a stored credential as the active integration connection. */
     readonly activate: (credentialID: Credential.ID) => Effect.Effect<void>
@@ -239,12 +243,13 @@ export interface Interface extends State.Transformable<Editor> {
     }) => Effect.Effect<void>
   }
   readonly oauth: {
-    /** Starts a stateful OAuth attempt. */
+    /** Starts a stateful OAuth attempt. A `proxy` carries the sign-in's own requests, then the account's. */
     readonly connect: (input: {
       readonly integrationID: ID
       readonly methodID: MethodID
       readonly answer?: Form.Answer
       readonly label?: string
+      readonly proxy?: string
     }) => Effect.Effect<Attempt, AuthorizationError>
     /** Returns the current state of an OAuth attempt. */
     readonly status: (input: {
@@ -289,6 +294,7 @@ type PendingAttempt = {
   integrationID: ID
   methodID: MethodID
   label?: string
+  proxy?: string
   scope: Scope.Closeable
   time: AttemptTime
 }
@@ -432,26 +438,30 @@ const layer = Layer.effect(
         readonly saved: readonly Credential.Info[]
       }>,
     ) => {
-      const credential = (item: Credential.Info) => ({
+      const credential = (item: Credential.Info, identity?: string) => ({
         type: "credential" as const,
         id: item.id,
         label: item.label,
         method: item.value.type,
+        ...(identity !== undefined || item.proxy !== undefined
+          ? {
+              experimental: {
+                ...(identity !== undefined ? { identity } : {}),
+                ...(item.proxy !== undefined ? { proxy: item.proxy } : {}),
+              },
+            }
+          : {}),
       })
       const credentials = [
         ...shared.flatMap((group) =>
           group.saved
             .map((item) => {
               const status = group.identity.status?.(item.value)
-              return {
-                ...credential(item),
-                ...(status ? { status } : {}),
-                experimental: { identity: group.identity.name },
-              }
+              return { ...credential(item, group.identity.name), ...(status ? { status } : {}) }
             })
             .toReversed(),
         ),
-        ...saved.map(credential).toReversed(),
+        ...saved.map((item) => credential(item)).toReversed(),
       ]
       const env = (entry?.methods ?? [])
         .filter((method) => method.type === "env")
@@ -568,6 +578,7 @@ const layer = Layer.effect(
             integrationID: shared ?? attempt.integrationID,
             label: attempt.label ?? implementation?.label?.(exit.value),
             value: exit.value,
+            ...(attempt.proxy === undefined ? {} : { proxy: attempt.proxy }),
           })
           yield* Effect.forEach(
             previous.filter((credential) => credential.id !== created.id),
@@ -671,16 +682,19 @@ const layer = Layer.effect(
       readonly methodID: MethodID
       readonly answer?: Form.Answer
       readonly label?: string
+      readonly proxy?: string
     }) {
       const method = state.get().integrations.get(input.integrationID)?.implementations.get(input.methodID)
       if (!method) {
         return yield* Effect.die(new Error(`OAuth method not found: ${input.integrationID}/${input.methodID}`))
       }
       const answer = input.answer ?? {}
-      const invalid = answerError(method.method.form, answer)
+      const invalid = answerError(method.method.form, answer) ?? proxyError(input.integrationID, input.proxy)
       if (invalid) return yield* new AuthorizationError({ cause: new Error(invalid) })
       const attemptScope = yield* Scope.fork(scope)
+      // The sign-in's own requests, such as a token exchange, already go the way the account's will.
       const authorization = yield* authorize(method.authorize(answer)).pipe(
+        Effect.provideService(Credential.CurrentProxy, input.proxy),
         Scope.provide(attemptScope),
         Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(attemptScope, exit) : Effect.void)),
       )
@@ -696,6 +710,7 @@ const layer = Layer.effect(
           integrationID: input.integrationID,
           methodID: input.methodID,
           label: input.label,
+          proxy: input.proxy,
           scope: attemptScope,
           time,
         }),
@@ -703,6 +718,7 @@ const layer = Layer.effect(
       wakeOAuth()
       if (authorization.mode === "auto") {
         yield* authorization.callback.pipe(
+          Effect.provideService(Credential.CurrentProxy, input.proxy),
           Effect.exit,
           Effect.flatMap((exit) => settle(id, exit)),
           Effect.forkIn(attemptScope, { startImmediately: true }),
@@ -827,7 +843,9 @@ const layer = Layer.effect(
           const refresh = implementationFor(credential.integrationID, credential.value.methodID)?.refresh
           if (!refresh || !Credential.expiring(credential.value, yield* Clock.currentTimeMillis))
             return credential.value
-          return yield* authorize(credentials.refresh(credential.id, { stale: Credential.expiring, refresh }))
+          return yield* authorize(credentials.refresh(credential.id, { stale: Credential.expiring, refresh })).pipe(
+            Effect.provideService(Credential.CurrentProxy, credential.proxy),
+          )
         }),
         key: Effect.fn("Integration.connection.key")(function* (input) {
           const method = state
@@ -836,7 +854,7 @@ const layer = Layer.effect(
             ?.methods.find((method) => method.type === "key")
           if (!method) return yield* Effect.die(new Error(`Key method not found: ${input.integrationID}`))
           const answer = input.answer ?? {}
-          const invalid = answerError(method.form, answer, "Key")
+          const invalid = answerError(method.form, answer, "Key") ?? proxyError(input.integrationID, input.proxy)
           if (invalid) return yield* new AuthorizationError({ cause: new Error(invalid) })
           yield* createCredential({
             integrationID: input.integrationID,
@@ -846,6 +864,7 @@ const layer = Layer.effect(
               key: input.key,
               ...(Object.keys(answer).length > 0 ? { metadata: answer } : {}),
             }),
+            ...(input.proxy === undefined ? {} : { proxy: input.proxy }),
           })
         }),
         external: Effect.fn("Integration.connection.external")(function* (input) {
@@ -856,7 +875,7 @@ const layer = Layer.effect(
           if (method?.type !== "external")
             return yield* new AuthorizationError({ cause: new Error(`External method not found: ${input.methodID}`) })
           const answer = input.answer ?? {}
-          const invalid = answerError(method.form, answer, "External")
+          const invalid = answerError(method.form, answer, "External") ?? proxyError(input.integrationID, input.proxy)
           if (invalid) return yield* new AuthorizationError({ cause: new Error(invalid) })
           yield* createCredential({
             integrationID: input.integrationID,
@@ -866,6 +885,7 @@ const layer = Layer.effect(
               methodID: method.id,
               ...(Object.keys(answer).length > 0 ? { metadata: answer } : {}),
             }),
+            ...(input.proxy === undefined ? {} : { proxy: input.proxy }),
           })
         }),
         activate: Effect.fn("Integration.connection.activate")((credentialID) => credentials.activate(credentialID)),
@@ -878,6 +898,7 @@ const layer = Layer.effect(
               : undefined
           if (credential && value?.type === "oauth" && revoke)
             yield* revoke(value).pipe(
+              Effect.provideService(Credential.CurrentProxy, credential.proxy),
               Effect.catchCause((cause) =>
                 Effect.logWarning("remote sign-out was not confirmed; removing the local credential", {
                   integrationID: credential.integrationID,
@@ -927,7 +948,10 @@ const layer = Layer.effect(
             attempt.authorization.mode === "auto"
               ? attempt.authorization.callback
               : attempt.authorization.callback(input.code as string)
-          const exit = yield* authorize(callback).pipe(Effect.exit)
+          const exit = yield* authorize(callback).pipe(
+            Effect.provideService(Credential.CurrentProxy, attempt.proxy),
+            Effect.exit,
+          )
           yield* settle(input.attemptID, exit)
           if (Exit.isFailure(exit)) return yield* exit
         }),
@@ -967,6 +991,9 @@ const layer = Layer.effect(
 )
 
 const sameMethod = (a: Method, b: Method) => a.type === b.type && (!("id" in a) || !("id" in b) || a.id === b.id)
+
+const proxyError = (integrationID: ID, proxy: string | undefined) =>
+  proxy === undefined ? undefined : Credential.proxyError(integrationID, proxy)
 
 // Methods without a form reject answers when named; OAuth ignores answers it has no form for.
 const answerError = (form: ReadonlyArray<Form.Field> | undefined, answer: Form.Answer, method?: string) => {

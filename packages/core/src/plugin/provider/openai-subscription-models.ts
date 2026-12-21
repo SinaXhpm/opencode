@@ -119,6 +119,11 @@ export const live = Effect.fnUntraced(function* (
                 )
               }),
               Effect.timeout("15 seconds"),
+              // The account's own list, so it goes the way its requests do.
+              Effect.provideService(
+                Credential.CurrentProxy,
+                connection.type === "credential" ? connection.experimental?.proxy : undefined,
+              ),
             ),
         })
         .pipe(Effect.orElseSucceed(() => undefined))

@@ -186,6 +186,41 @@ describe("ChatGPTPlugin", () => {
     }),
   )
 
+  it.live("renews an account's tokens through its proxy", () =>
+    Effect.gen(function* () {
+      const seen: string[] = []
+      // The proxy answers for OpenAI, which is never reached.
+      const proxy = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          Bun.serve({
+            port: 0,
+            hostname: "127.0.0.1",
+            fetch: (request) => {
+              seen.push(`${request.method} ${request.url}`)
+              return Response.json({ access_token: "renewed", refresh_token: "next", expires_in: 3600 })
+            },
+          }),
+        ),
+        (server) => Effect.sync(() => server.stop()),
+      )
+      const value = Credential.OAuth.make({
+        type: "oauth",
+        methodID: Integration.MethodID.make("chatgpt-token-sharing"),
+        access: "access",
+        refresh: "refresh-token",
+        expires: 1,
+        metadata: { clientID: "oaiapp_issued" },
+      })
+
+      const renewed = yield* refresh(value, App.make(), "http://127.0.0.1:9/oauth/token").pipe(
+        Effect.provideService(Credential.CurrentProxy, `http://127.0.0.1:${proxy.port}`),
+      )
+
+      expect(renewed.access).toBe("renewed")
+      expect(seen).toEqual(["POST http://127.0.0.1:9/oauth/token"])
+    }),
+  )
+
   it.live("verifies a signed ID token against OpenAI's issuer, client ID, expiry, and sign-in nonce", () =>
     Effect.gen(function* () {
       const keys = yield* Effect.promise(() => generateKeyPair("RS256"))

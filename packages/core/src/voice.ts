@@ -295,6 +295,12 @@ const resolveAccess = Effect.fnUntraced(function* (
   model: Model.Info | undefined,
   auth: RealtimeAuth,
 ) {
+  // A voice session starts on the server's own route, so an account with a proxy can't start one.
+  if (connection?.type === "credential" && connection.experimental?.proxy !== undefined)
+    return yield* new UnavailableError({
+      service: provider,
+      message: "Voice doesn't go through an account proxy yet; use an account without one",
+    })
   const resolved = connection
     ? yield* integrations.connection
         .resolve(connection)

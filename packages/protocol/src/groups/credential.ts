@@ -32,14 +32,26 @@ export const CredentialGroup = HttpApiGroup.make("server.credential")
   .add(
     HttpApiEndpoint.patch("credential.update", "/api/credential/:credentialID", {
       params: { credentialID: Credential.ID },
-      payload: Schema.Struct({ label: Schema.String }),
+      payload: Schema.Struct({
+        label: Schema.optional(Schema.String),
+        experimental: Schema.optional(
+          Schema.Struct({
+            proxy: Schema.optional(Schema.NullOr(Schema.String)).annotate({
+              description:
+                "Experimental: may change without compatibility guarantees. HTTP or HTTPS proxy the account's own requests go through: its token renewals and model requests. `null` removes it, so they take the server's own route.",
+            }),
+          }),
+        ),
+      }),
       success: HttpApiSchema.NoContent,
+      error: InvalidRequestError,
     })
       .annotateMerge(
         OpenApi.annotations({
           identifier: "credential.update",
           summary: "Update credential",
-          description: "Update a stored credential label.",
+          description:
+            "Update a stored credential's label, or its experimental proxy. Fails with an invalid request for a proxy that isn't an HTTP or HTTPS URL.",
         }),
       ),
   )

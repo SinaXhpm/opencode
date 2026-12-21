@@ -313,6 +313,64 @@ describe("Integration", () => {
     }),
   )
 
+  it.effect("signs in, renews and lists an account through its proxy", () =>
+    Effect.gen(function* () {
+      const integrations = yield* Integration.Service
+      const integrationID = Integration.ID.make("openai")
+      const methodID = Integration.MethodID.make("chatgpt")
+      const proxy = "http://127.0.0.1:8080"
+      const seen: Array<[string, string | undefined]> = []
+      const record = (step: string) => Effect.map(Credential.CurrentProxy, (current) => void seen.push([step, current]))
+      const grant = (expires: number) =>
+        Credential.OAuth.make({ type: "oauth", methodID, access: "access", refresh: "refresh", expires })
+      yield* integrations.transform((editor) =>
+        editor.method.update({
+          integrationID,
+          method: { id: methodID, type: "oauth", label: "ChatGPT" },
+          authorize: () =>
+            record("authorize").pipe(
+              Effect.as({
+                mode: "code" as const,
+                url: "https://example.com/authorize",
+                instructions: "Paste the code",
+                callback: () => record("callback").pipe(Effect.as(grant(1))),
+              }),
+            ),
+          refresh: () => record("refresh").pipe(Effect.as(grant(Number.MAX_SAFE_INTEGER))),
+        }),
+      )
+
+      const attempt = yield* integrations.oauth.connect({ integrationID, methodID, proxy })
+      yield* integrations.oauth.complete({ integrationID, attemptID: attempt.attemptID, code: "1234" })
+      const connection = (yield* integrations.get(integrationID))?.connections[0]
+      expect(connection).toEqual(expect.objectContaining({ type: "credential", experimental: { proxy } }))
+      yield* integrations.connection.resolve(connection!)
+
+      expect(seen).toEqual([
+        ["authorize", proxy],
+        ["callback", proxy],
+        ["refresh", proxy],
+      ])
+    }),
+  )
+
+  it.effect("refuses an account proxy its requests can't go through", () =>
+    Effect.gen(function* () {
+      const integrations = yield* Integration.Service
+      const integrationID = Integration.ID.make("openai")
+      yield* integrations.transform((editor) =>
+        editor.method.update({ integrationID, method: { type: "key", label: "API key" } }),
+      )
+
+      const error = yield* integrations.connection
+        .key({ integrationID, key: "secret", proxy: "socks5://127.0.0.1:1080" })
+        .pipe(Effect.flip)
+
+      expect(error.message).toBe("Only HTTP and HTTPS proxies are supported, not socks5")
+      expect((yield* integrations.get(integrationID))?.connections).toEqual([])
+    }),
+  )
+
   it.effect("revokes an OAuth credential before removing it, even when revocation fails", () =>
     Effect.gen(function* () {
       const integrations = yield* Integration.Service

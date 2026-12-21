@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "telegram"
+name = "Telegram"
+version = "1.0.0"
+contract = "1.14"
+description = "Settings > Telegram: control the server's chats from a Telegram group through a bot, with its token and group ID"
+entry = "init.js"

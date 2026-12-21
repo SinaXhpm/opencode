@@ -1,6 +1,6 @@
 import { once } from "node:events"
 import { fstatSync } from "node:fs"
-import { text } from "node:stream/consumers"
+import { buffer, text } from "node:stream/consumers"
 
 export async function readStdin(signal?: AbortSignal) {
   if (!signal) return text(process.stdin)
@@ -21,6 +21,9 @@ export async function readStdin(signal?: AbortSignal) {
       signal.removeEventListener("abort", abort)
     })
 }
+
+/** Reads stdin in full as bytes, for input that may not be text, such as an encrypted export. */
+export const readStdinBytes = () => buffer(process.stdin)
 
 /**
  * Reads a shell pipe or redirected file in full, however slow its producer. Any other stdin (the socket

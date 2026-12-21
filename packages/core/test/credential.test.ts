@@ -1,4 +1,4 @@
-import { describe, expect } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { eq, sql } from "drizzle-orm"
 import { Effect } from "effect"
 import { Bus } from "@opencode/core/bus"
@@ -17,6 +17,50 @@ import { testEffect } from "./lib/effect"
 const it = testEffect(LayerNode.compile(LayerNode.group([Credential.node, Bus.node, Database.node])))
 
 describe("Credential", () => {
+  it.effect("keeps an account's proxy, replaces it, and removes it", () =>
+    Effect.gen(function* () {
+      const credentials = yield* Credential.Service
+      const integrationID = Integration.ID.make("openai")
+      const created = yield* credentials.create({
+        integrationID,
+        label: "Work",
+        value: Credential.Key.make({ type: "key", key: "secret" }),
+        proxy: "http://127.0.0.1:8080",
+      })
+      expect((yield* credentials.get(created.id))?.proxy).toBe("http://127.0.0.1:8080")
+
+      yield* credentials.update(created.id, { proxy: "https://user:pass@proxy.example:3128" })
+      expect(yield* credentials.get(created.id)).toEqual(
+        expect.objectContaining({ label: "Work", proxy: "https://user:pass@proxy.example:3128" }),
+      )
+
+      yield* credentials.update(created.id, { label: "Personal" })
+      expect((yield* credentials.get(created.id))?.proxy).toBe("https://user:pass@proxy.example:3128")
+
+      yield* credentials.update(created.id, { proxy: null })
+      expect(yield* credentials.get(created.id)).not.toHaveProperty("proxy")
+    }),
+  )
+
+  test("accepts only an HTTP or HTTPS proxy's host and port", () => {
+    expect(Credential.proxyError("openai", "http://127.0.0.1:8080")).toBeUndefined()
+    expect(Credential.proxyError("openai", "https://user:pass@proxy.example:3128/")).toBeUndefined()
+    expect(Credential.proxyError("openai", "socks5://127.0.0.1:1080")).toBe(
+      "Only HTTP and HTTPS proxies are supported, not socks5",
+    )
+    expect(Credential.proxyError("openai", "http://127.0.0.1:8080/path")).toContain("a host and port only")
+    expect(Credential.proxyError("openai", "127.0.0.1:8080")).toBeDefined()
+  })
+
+  test("accepts a proxy only for an integration that sends every account request through it", () => {
+    expect(
+      ["openai", "anthropic", "claude-agent", "github-copilot"].map((id) => Credential.proxyError(id, "http://p:8080")),
+    ).toEqual([undefined, undefined, undefined, undefined])
+    // An MCP server's sign-in, xAI and GitLab each send some requests on the server's own route.
+    for (const id of ["mcp_0123", "xai", "gitlab", "opencode"])
+      expect(Credential.proxyError(id, "http://p:8080")).toContain("outside its proxy")
+  })
+
   it.effect("stores, updates, lists, and removes credentials", () =>
     Effect.gen(function* () {
       const credentials = yield* Credential.Service

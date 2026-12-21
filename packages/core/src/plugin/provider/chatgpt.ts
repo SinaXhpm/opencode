@@ -405,18 +405,19 @@ export function revoke(value: Credential.OAuth, app: App.Info, url = revokeURL) 
   return Effect.gen(function* () {
     const metadata = Option.getOrUndefined(decodeMetadata(value.metadata))
     if (!metadata) return yield* Effect.fail(new Error("This ChatGPT connection has no registered client ID."))
+    // The account's refresh token leaves through its proxy, as its other requests do.
+    const sent = yield* Credential.requestInit(url, {
+      method: "POST",
+      headers: headers(app),
+      body: new URLSearchParams({
+        token: value.refresh,
+        token_type_hint: "refresh_token",
+        client_id: metadata.clientID,
+      }).toString(),
+    })
     yield* Effect.tryPromise({
       try: async (signal) => {
-        const response = await fetch(url, {
-          method: "POST",
-          headers: headers(app),
-          body: new URLSearchParams({
-            token: value.refresh,
-            token_type_hint: "refresh_token",
-            client_id: metadata.clientID,
-          }).toString(),
-          signal,
-        })
+        const response = await fetch(url, { ...sent, signal })
         if (!response.ok) throw new Error(`Revocation failed: ${response.status}`)
       },
       catch: (cause) => cause,
@@ -433,20 +434,27 @@ export function verifyIDToken(
   nonce: string,
   jwksURL = new URL(`${issuer}/.well-known/jwks.json`),
 ) {
-  return Effect.tryPromise({
-    try: async () => {
-      const { createRemoteJWKSet, jwtVerify } = await import("jose")
-      const { payload } = await jwtVerify(token, createRemoteJWKSet(jwksURL), {
-        issuer,
-        audience: clientID,
-        algorithms: ["RS256"],
-        requiredClaims: ["exp", "nonce", "sub"],
-      })
-      if (typeof payload.sub !== "string" || !payload.sub.trim()) throw new Error("ID token subject is missing")
-      if (payload.nonce !== nonce) throw new Error("ID token nonce does not match this sign-in attempt")
-      return typeof payload.email === "string" ? payload.email : undefined
-    },
-    catch: (cause) => new Error("ChatGPT sign-in returned an invalid ID token.", { cause }),
+  return Effect.gen(function* () {
+    // The signing keys are fetched for the account being signed in, so through its proxy.
+    const keys = yield* Credential.requestInit(jwksURL, {})
+    return yield* Effect.tryPromise({
+      try: async () => {
+        const { createRemoteJWKSet, customFetch, jwtVerify } = await import("jose")
+        const remote = createRemoteJWKSet(jwksURL, {
+          [customFetch]: (url: string, options: RequestInit) => fetch(url, { ...options, ...keys }),
+        })
+        const { payload } = await jwtVerify(token, remote, {
+          issuer,
+          audience: clientID,
+          algorithms: ["RS256"],
+          requiredClaims: ["exp", "nonce", "sub"],
+        })
+        if (typeof payload.sub !== "string" || !payload.sub.trim()) throw new Error("ID token subject is missing")
+        if (payload.nonce !== nonce) throw new Error("ID token nonce does not match this sign-in attempt")
+        return typeof payload.email === "string" ? payload.email : undefined
+      },
+      catch: (cause) => new Error("ChatGPT sign-in returned an invalid ID token.", { cause }),
+    })
   })
 }
 
@@ -454,16 +462,20 @@ class SignInExpired extends Error {}
 
 // `rejected` replaces the error when OpenAI answers invalid_grant, which means different things per grant type.
 function request<A>(url: string, init: RequestInit, rejected?: string) {
-  return Effect.tryPromise({
-    try: async (signal) => {
-      const response = await fetch(url, { ...init, signal })
-      if (response.ok) return response.json() as Promise<A>
-      if (rejected && Option.isSome(decodeInvalidGrant(await response.text()))) throw new SignInExpired(rejected)
-      throw new Error(`Request failed: ${response.status}`)
-    },
-    catch: (cause) => cause,
+  return Effect.gen(function* () {
+    const sent = yield* Credential.requestInit(url, init)
+    return yield* Effect.tryPromise({
+      try: async (signal) => {
+        const response = await fetch(url, { ...sent, signal })
+        if (response.ok) return response.json() as Promise<A>
+        if (rejected && Option.isSome(decodeInvalidGrant(await response.text()))) throw new SignInExpired(rejected)
+        throw new Error(`Request failed: ${response.status}`)
+      },
+      catch: (cause) => cause,
+    })
   })
 }
+
 
 // `email` preselects the account when it reconnects, and goes away with the credential on logout.
 function credential(tokens: TokenResponse, metadata: typeof Metadata.Type) {

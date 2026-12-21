@@ -16,6 +16,7 @@ opencode-runtime = { path = "../../crates/opencode-runtime" }
 opencode-search = { path = "../../crates/opencode-search" }
 opencode-servers = { path = "../../crates/opencode-servers" }
 opencode-ui = { path = "../../crates/opencode-ui" }
+opencode-vault = { path = "../../crates/opencode-vault" }
 rune.workspace = true
 rune-kit.workspace = true
 rune-theme-opencode.workspace = true

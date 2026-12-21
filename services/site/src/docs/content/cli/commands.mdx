@@ -206,12 +206,14 @@ Switch the active account for an integration.
 $ opencode auth switch anthropic work
 ```
 
-Export saved credentials and import them on another machine. The file contains secrets.
+Export saved credentials, with their proxies, and import them on another machine. The export is encrypted with a password you choose (Argon2id and AES-256-GCM); `auth import` asks for it. Set `OPENCODE_EXPORT_PASSWORD` to skip the prompt in scripts, or pass `--plain` for the older unencrypted JSON.
 
 ```bash
-$ opencode auth export anthropic > credentials.json
-$ opencode auth import credentials.json
+$ opencode auth export anthropic --output accounts.ocvault
+$ opencode auth import accounts.ocvault
 ```
+
+The desktop app opens the same file from **Settings › Providers › Import accounts**.
 
 View all subcommands and flags.
 

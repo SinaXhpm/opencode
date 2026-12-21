@@ -89,6 +89,8 @@ enum CookieImportStage {
 pub struct CookieJobs {
     pub(super) import: Option<CookieImport>,
     pub(super) clear: Option<ClearJob>,
+    /// Settings > Browser's export or import of the whole profile (`profile_backup`).
+    pub(super) backup: super::profile_backup::State,
     count: CookieCount,
     pub(super) migration: super::cookie_migration::State,
 }
@@ -100,6 +102,7 @@ impl CookieJobs {
     pub fn is_idle(&self) -> bool {
         self.import.is_none()
             && self.clear.is_none()
+            && self.backup.is_idle()
             && self.count.asked.is_none()
             && self.migration.is_idle()
     }

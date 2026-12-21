@@ -43,6 +43,7 @@ pub(crate) enum SettingsOverlay {
     GoUsage,
     ThemePicker,
     ProviderRemoval,
+    AccountBackup,
 }
 
 /// Server/SSE invalidations forwarded to Settings pages once the chunk has loaded.
@@ -182,7 +183,10 @@ fn render_overlay_impl(s: &App, p: &Pal, cx: &mut Cx<App>, which: SettingsOverla
         SettingsOverlay::AboutNotices => pages::about::notices_dialog(s, p, cx),
         SettingsOverlay::WorktreeDelete => pages::worktrees::dialog(s, p, cx),
         SettingsOverlay::ProviderRemoval if s.settings_open() => pages::providers::confirmation(s, p, cx),
-        SettingsOverlay::ProviderRemoval | SettingsOverlay::GoUsage | SettingsOverlay::ThemePicker => Vec::new(),
+        SettingsOverlay::AccountBackup if s.settings_open() => pages::backup::dialog(s, p, cx),
+        SettingsOverlay::ProviderRemoval | SettingsOverlay::AccountBackup | SettingsOverlay::GoUsage | SettingsOverlay::ThemePicker => {
+            Vec::new()
+        }
     }
 }
 
@@ -212,6 +216,7 @@ fn dismiss_overlay_impl(s: &mut App, tx: &mut Tx, which: SettingsOverlay) {
             pages::theme_picker::dispatch(s, pages::theme_picker::Event::Closed { restore_focus: true }, tx);
         }
         SettingsOverlay::ProviderRemoval => pages::providers::step_accounts(s, pages::providers::Event::Cancel, tx),
+        SettingsOverlay::AccountBackup => pages::backup::dispatch(s, pages::backup::Event::Cancel, tx),
     }
 }
 
@@ -219,7 +224,10 @@ fn key_overlay_impl(s: &mut App, ev: &KeyEvent, tx: &mut Tx, which: SettingsOver
     match which {
         SettingsOverlay::GoUsage => pages::go_usage::key(s, ev, tx),
         SettingsOverlay::ThemePicker => pages::theme_picker::key(s, ev, tx),
-        SettingsOverlay::AboutNotices | SettingsOverlay::WorktreeDelete | SettingsOverlay::ProviderRemoval => false,
+        SettingsOverlay::AboutNotices
+        | SettingsOverlay::WorktreeDelete
+        | SettingsOverlay::ProviderRemoval
+        | SettingsOverlay::AccountBackup => false,
     }
 }
 

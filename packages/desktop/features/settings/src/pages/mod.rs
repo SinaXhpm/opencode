@@ -4,6 +4,7 @@
 
 pub mod about;
 pub mod appearance;
+pub mod backup;
 pub mod console_link;
 pub mod experimental;
 pub mod extensions;
@@ -64,6 +65,8 @@ pub struct State {
     pub extensions: extensions::State,
     /// The Connected row whose account menu, options or rename field is open on Providers.
     pub accounts: providers::Accounts,
+    /// The Export accounts or Import accounts dialog on Providers.
+    pub backup: backup::State,
     /// Per-server cached OpenCode Go usage allowance and popover state on Providers (`opencode#68413`).
     pub go_usage: go_usage::State,
     /// Settings search in the rail (`search.rs`).
@@ -103,6 +106,7 @@ impl State {
     pub fn blur_fields(&mut self) {
         self.search.focused = false;
         self.accounts.blur();
+        self.backup.blur();
         self.find.query.focused = false;
         self.fonts.blur();
         self.theme_picker.blur();

@@ -1,0 +1,14 @@
+[package]
+name = "opencode-vault"
+version = "0.0.1"
+description = "Password-encrypted OCVAULT files (Argon2id + AES-256-GCM STREAM), shared with the CLI's `auth export`"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+getrandom = "0.4"
+
+[lints]
+workspace = true
