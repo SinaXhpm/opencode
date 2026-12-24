@@ -99,6 +99,15 @@ export const ProviderHandler = HttpApiBuilder.group(Api, "server.provider", (han
                   ...(input.discovery.path !== undefined ? { path: input.discovery.path } : {}),
                 }
               : undefined
+          const credentials = yield* Credential.Service
+          // Stored first: a provider written without its key would make a retry fail as already existing.
+          const credential = input.apiKey
+            ? yield* credentials.create({
+                integrationID,
+                label: input.name,
+                value: { type: "key", key: input.apiKey },
+              })
+            : undefined
           yield* config
             .provider(input.id, {
               name: input.name,
@@ -110,15 +119,10 @@ export const ProviderHandler = HttpApiBuilder.group(Api, "server.provider", (han
                 ? { models: Object.fromEntries(models.map((model) => [model.id, toModelConfig(model)])) }
                 : {}),
             })
-            .pipe(Effect.orDie)
-          if (input.apiKey) {
-            const credentials = yield* Credential.Service
-            yield* credentials.create({
-              integrationID,
-              label: input.name,
-              value: { type: "key", key: input.apiKey },
-            })
-          }
+            .pipe(
+              Effect.orDie,
+              Effect.onError(() => (credential ? credentials.remove(credential.id) : Effect.void)),
+            )
           return HttpApiSchema.NoContent.make()
         }),
       )
