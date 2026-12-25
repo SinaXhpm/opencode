@@ -59,7 +59,7 @@ export const registry = {
   sidebar_multi_select:
     "In the desktop and web app sidebar, select several sessions or tabs with shift-click and cmd/ctrl-click and act on them together: archive, delete, pin, mute, mark read, regenerate titles and close tabs.",
   credential_encryption:
-    "Encrypt saved accounts in the database (their tokens, keys and proxies) with AES-256-GCM, under a key kept in the operating system's credential store (Windows Credential Manager, the macOS Keychain or the Linux Secret Service) or in a key file in the data directory where there is none. Set it with OPENCODE_FLAGS: credentials are global, so project config can't turn it on or off. Accounts encrypted while it was on stay readable after it is turned off, and are stored unencrypted again as they change.",
+    "Encrypt saved accounts in the database (their tokens, keys and proxies) with AES-256-GCM, under a key kept in the operating system's credential store (Windows Credential Manager, the macOS Keychain or the Linux Secret Service) or in a key file in the data directory where there is none. Off by default in every build, including local and dev, because an app without it that shares the database shows encrypted accounts as signed out; opt in with OPENCODE_FLAGS=credential_encryption: credentials are global, so project config can't turn it on or off. Accounts encrypted while it was on stay readable after it is turned off, and are stored unencrypted again as they change.",
   telegram:
     "Control this server's chats from a Telegram group through a bot: send prompts, answer questions and permission requests, and get each finished turn's answer. Everyone in the group can do so. Set it with OPENCODE_FLAGS: one bot serves the whole server, so project config can't turn it on or off.",
   env_secrets:
@@ -76,6 +76,7 @@ export const optInOnly: ReadonlySet<Key> = new Set([
   "env_secrets",
   "model_speeds",
   "idle_compaction",
+  "credential_encryption",
 ])
 
 /** Flags that stay off outside local and dev builds, whatever `OPENCODE_FLAGS` or config say. */
