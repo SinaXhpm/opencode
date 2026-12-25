@@ -1,12 +1,12 @@
 //! Lazy WebAssembly code-splitting boundary (`#[rune::split("media_lightbox")]`) shared by
-//! `overlay.diagram`, `overlay.attachments.viewer`, `overlay.tool_details`, inline `video`
-//! controls, and `session_chips::preview` hover cards.
+//! `overlay.diagram`, `overlay.attachments.viewer`, inline `video` controls, and
+//! `session_chips::preview` hover cards.
 //!
 //! Compiled strictly under `all(target_arch = "wasm32", rune_wasm_split)`. Native desktop and
 //! unsplit `-Dev` web builds bypass this module completely and re-export `session_view::diagram`
 //! directly. While closed, every surface stays at its `O(1)` fast path with zero eager slot
 //! allocation; the first use downloads `media_lightbox`, installs the `Copy` function-pointer
-//! hooks for `images::viewer`, `tools::details`, `video`, and `session_chips::preview`, switches
+//! hooks for `images::viewer`, `video`, and `session_chips::preview`, switches
 //! `overlay.diagram` to `lightbox::view`, and touches the shared reactive tracker so mounted
 //! overlays, video placeholders, and hovered chip previews update on the next frame.
 
@@ -17,8 +17,7 @@
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use opencode_kernel::Slot;
 use rune::lazy::{LazyError, LazyState};
@@ -35,8 +34,10 @@ use session_view::diagram::{
 use session_view::palette::Pal;
 
 use crate::App;
-use crate::jobs::Apply;
-use crate::surfaces::split::{LoadPhase, reload_browser_page, toast_load_failure, wake_app};
+use crate::surfaces::split::{
+    LoadPhase, WakeGate, arm_deadline, build_poll_waker, reload_browser_page, toast_load_failure,
+    wake_app,
+};
 
 const SURFACE_NAME: &str = "media lightbox";
 const RETRY_COOLDOWN_SECS: f64 = 15.0;
@@ -95,7 +96,6 @@ mod loader {
 
 fn install_hooks_impl() {
     session_view::images::viewer::install_split_hooks::<App>();
-    DetailsSplitBridge::install_for::<App>();
     DetailsSplitBridge::install_video_for::<App>();
     session_view::session_chips::preview::install_split_hooks::<App>();
 }
@@ -108,101 +108,6 @@ fn build_module() -> MediaLightboxModule {
         viewer_on_ready: session_view::images::viewer::finish_pending_open::<App>,
         chip_preview_on_ready: session_view::session_chips::preview::finish_pending_hover::<App>,
     }
-}
-
-#[derive(Default)]
-struct WakeGate {
-    next_gen: AtomicU64,
-    armed_gen: AtomicU64,
-    bits: AtomicU64,
-    failed: AtomicBool,
-}
-
-impl WakeGate {
-    fn arm(&self, bits: u64, now_past_due: bool) -> Option<u64> {
-        let same = self.bits.load(Ordering::Acquire) == bits;
-        if same
-            && (self.armed_gen.load(Ordering::Acquire) != 0
-                || (self.failed.load(Ordering::Acquire) && !now_past_due))
-        {
-            return None;
-        }
-        let mut id = self.next_gen.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
-        if id == 0 {
-            id = self.next_gen.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
-        }
-        self.bits.store(bits, Ordering::Release);
-        self.failed.store(false, Ordering::Release);
-        self.armed_gen.store(id, Ordering::Release);
-        Some(id)
-    }
-
-    fn mark_failed(&self, id: u64) {
-        if self.take_fired(id) {
-            self.failed.store(true, Ordering::Release);
-        }
-    }
-
-    fn disarm(&self) {
-        self.armed_gen.store(0, Ordering::Release);
-        self.failed.store(false, Ordering::Release);
-    }
-
-    fn take_fired(&self, id: u64) -> bool {
-        self.armed_gen.compare_exchange(id, 0, Ordering::AcqRel, Ordering::Acquire).is_ok()
-    }
-}
-
-fn build_poll_waker(s: &App, on_poll: fn(&mut App, &mut Tx) -> bool) -> Waker {
-    let queued = Arc::new(AtomicBool::new(false));
-    let deliver = Mutex::new(s.deliverer());
-    Arc::new(move || {
-        if queued.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let clear = Arc::clone(&queued);
-        let job: Apply = Box::new(move |app: &mut App, tx: &mut Tx| {
-            clear.store(false, Ordering::Release);
-            let _polled = on_poll(app, tx);
-        });
-        match deliver.lock() {
-            Ok(send) => send(job),
-            Err(poisoned) => (poisoned.into_inner())(job),
-        }
-    })
-}
-
-fn arm_deadline(gate: &Arc<WakeGate>, schedule: &Waker, due: Option<f64>, now: f64) {
-    let Some(due) = due.filter(|d| d.is_finite()) else {
-        gate.disarm();
-        return;
-    };
-    let Some(window) = web_sys::window() else { return };
-    let Some(id) = gate.arm(due.to_bits(), now >= due) else { return };
-    let gate_clone = Arc::clone(gate);
-    let schedule = Arc::clone(schedule);
-    let delay_ms = ((due - now).max(0.0) * 1000.0).ceil().clamp(1.0, 300_000.0);
-    let mut scheduled = false;
-    let promise = js_sys::Promise::new(&mut |resolve, _| {
-        if let Ok(val) = js_sys::Reflect::get(&window, &wasm_bindgen::JsValue::from_str("setTimeout"))
-            && let Ok(func) = wasm_bindgen::JsCast::dyn_into::<js_sys::Function>(val)
-            && func.call2(&window, &resolve, &wasm_bindgen::JsValue::from_f64(delay_ms)).is_ok()
-        {
-            scheduled = true;
-            return;
-        }
-        let _resolved = resolve.call0(&wasm_bindgen::JsValue::UNDEFINED);
-    });
-    if !scheduled {
-        gate.mark_failed(id);
-        return;
-    }
-    wasm_bindgen_futures::spawn_local(async move {
-        let _settled = wasm_bindgen_futures::JsFuture::from(promise).await;
-        if gate_clone.take_fired(id) {
-            schedule();
-        }
-    });
 }
 
 #[inline]
@@ -221,7 +126,6 @@ fn ready_tracked(s: &App) -> Option<MediaLightboxModule> {
 fn any_overlay_open(s: &App) -> bool {
     Tracked::untracked(&s.timeline_fx.diagram).is_open()
         || Tracked::untracked(&s.composer_ext.attach.store).viewing.is_some()
-        || session_view::tools::details_open(s)
 }
 
 #[inline]
@@ -510,9 +414,6 @@ fn drive_poll(s: &mut App, tx: &mut Tx) -> bool {
         if Tracked::untracked(&s.composer_ext.attach.store).viewing.is_some() {
             let _polled = session_view::images::poll(s, now, tx);
             Tracked::touch(&s.composer_ext.attach.store);
-        }
-        if session_view::tools::details_open(s) {
-            Tracked::touch(&s.timeline_fx.expanded);
         }
         tx.cancel_wake(MEDIA_LIGHTBOX_WAKE_KEY);
         tx.instant();

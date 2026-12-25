@@ -30,7 +30,6 @@ import { makeArtifact } from "./artifact"
 import { makeBlob } from "./blob"
 import { makeBrowserTunnel } from "./experimental/browser-tunnel"
 import { makeAutomation } from "./automation"
-import { makeEnvSecret } from "./env-secret"
 import { makeJob } from "./job"
 import { makeScratch } from "./location"
 import { makeMachine, makeMachineLink } from "./machine"
@@ -48,9 +47,7 @@ const configuredShell = (locations: LocationServiceMap.Interface, ref: Location.
     Effect.andThen(ShellSelect.Service.use((shell) => shell.resolve({ priority: "config" }))),
     Effect.provide(locations.get(ref)),
     Effect.catchCause((cause) =>
-      Cause.hasInterrupts(cause)
-        ? Effect.failCause(cause).pipe(Effect.orDie)
-        : Effect.succeed(undefined),
+      Cause.hasInterrupts(cause) ? Effect.failCause(cause).pipe(Effect.orDie) : Effect.succeed(undefined),
     ),
   )
 
@@ -75,7 +72,6 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
     const machineLink = yield* makeMachineLink
     const browserTunnel = yield* makeBrowserTunnel
     const push = yield* makePush
-    const envSecret = yield* makeEnvSecret
     const telegram = yield* makeTelegram
 
     return handlers
@@ -116,9 +112,6 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("space.subscribe", (ctx) => space.subscribe(ctx.payload))
       .handle("space.unsubscribe", (ctx) => space.unsubscribe(ctx.payload))
       .handle("space.reset", () => space.reset())
-      .handle("secret.list", (ctx) => envSecret.list(ctx.query, ctx.request))
-      .handle("secret.set", (ctx) => envSecret.set(ctx.payload, ctx.request))
-      .handle("secret.remove", (ctx) => envSecret.remove(ctx.query, ctx.request))
       .handle("artifacts.providers", (ctx) => artifact.providers(ctx.query, ctx.request))
       .handle("artifacts.list", (ctx) => artifact.list(ctx.query, ctx.request))
       .handle("artifacts.create", (ctx) => artifact.create(ctx.query, ctx.payload, ctx.request))

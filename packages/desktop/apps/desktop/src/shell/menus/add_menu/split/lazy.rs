@@ -18,16 +18,18 @@ use super::pending::{
     surface_is_clear,
 };
 use super::super::{ADD_MENU, Close, MenuEvent};
-use super::wake::{WakeGate, arm_deadline, build_poll_waker};
 use super::{ADD_MENU_SPLIT, AddMenuModule, AddMenuSplit};
 use crate::App;
 use crate::submit::ComposerStamp;
-use crate::surfaces::split::{LoadPhase, slot_failed_stale, toast_load_failure, wake_app};
+use crate::surfaces::split::{
+    LoadPhase, WakeGate, arm_deadline, build_poll_waker, slot_failed_stale, toast_load_failure,
+    wake_app,
+};
 
 const SURFACE_NAME: &str = "add menu";
 const RETRY_COOLDOWN_SECS: f64 = 15.0;
 const UNBLOCK_POLL_SECS: f64 = 0.25;
-pub(super) const ADD_MENU_WAKE_KEY: WakeKey = WakeKey::new(0x6164_645f_6d65_6e75);
+pub(super) const ADD_MENU_WAKE_KEY: WakeKey = WakeKey::new(0x6164_645f_6d6e_7530);
 
 #[derive(Default)]
 pub(super) struct State {

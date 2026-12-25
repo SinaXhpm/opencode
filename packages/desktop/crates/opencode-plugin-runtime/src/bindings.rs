@@ -17,24 +17,36 @@ use rune_psychoscript::bridge::{DirectArgs, HostCtx, Val};
 use rune_psychoscript::{Completer, Data, JsError, JsResult, JsVal};
 use serde::de::DeserializeOwned;
 
-use crate::js::{decode_data, decode_err, decode_val_as, non_string_arg_err};
+use crate::js::{decode_data, decode_err, decode_opt_arg_as, decode_val_as, non_string_arg_err};
 
 pub use crate::generated::{records, services};
 
 // ---- Half availability checks -----------------------------------------------------------------
 
+#[cold]
+#[inline(never)]
+fn service_half_err(service: &str, half: spec::Half) -> JsError {
+    JsError::runtime(spec::service_half_error(service, half))
+}
+
+#[cold]
+#[inline(never)]
+fn method_half_err(service: &str, method: &str, half: spec::Half) -> JsError {
+    JsError::runtime(spec::method_half_error(service, method, half))
+}
+
 /// Rejects registering `service` in a disallowed plugin `half` with the canonical contract error.
-#[inline]
+#[inline(never)]
 pub fn check_service_half(service: &str, halves: &[spec::Half], half: spec::Half) -> JsResult<()> {
     if halves.contains(&half) {
         Ok(())
     } else {
-        Err(JsError::runtime(spec::service_half_error(service, half)))
+        Err(service_half_err(service, half))
     }
 }
 
 /// Rejects invoking `service.method` in a disallowed plugin `half` with the canonical contract error.
-#[inline]
+#[inline(never)]
 pub fn check_method_half(
     service: &str,
     method: &str,
@@ -46,7 +58,7 @@ pub fn check_method_half(
     if allowed.contains(&half) {
         Ok(())
     } else {
-        Err(JsError::runtime(spec::method_half_error(service, method, half)))
+        Err(method_half_err(service, method, half))
     }
 }
 
@@ -110,6 +122,7 @@ pub struct RecordWithRaw<T> {
 }
 
 /// Reads a required contract record paired with its raw JS [`Val`] at `index`.
+#[inline]
 pub fn arg_record_with_raw<T: DeserializeOwned>(
     ctx: &HostCtx<'_>,
     args: DirectArgs<'_>,
@@ -137,14 +150,14 @@ pub fn arg_opt_record_with_raw<T: DeserializeOwned>(
 
 /// Reads an optional contract record at `index`, returning `None` for `null`, `undefined`, or
 /// omitted arguments (distinguishing absent/null from `{}` while preserving `"{label}: {err}"`).
+#[inline]
 pub fn arg_opt_record<T: DeserializeOwned>(
     ctx: &HostCtx<'_>,
     args: DirectArgs<'_>,
     index: usize,
     label: &str,
 ) -> JsResult<Option<T>> {
-    let v = args.get(index);
-    if v.is_nullish() { Ok(None) } else { decode_val_as(ctx, v, label).map(Some) }
+    decode_opt_arg_as(ctx, args, index, label)
 }
 
 #[cold]
@@ -429,7 +442,6 @@ impl<T> TypedVal<T> {
     }
 
     /// Builds, deeply freezes, and caches a `T` snapshot in the VM's snapshot cache.
-    #[inline]
     pub fn snapshot(
         ctx: &mut HostCtx<'_>,
         slot: &str,
@@ -591,6 +603,12 @@ impl<T: EncodeVal> Encoded<T> {
     }
 }
 
+#[cold]
+#[inline(never)]
+fn reject_completer(inner: Completer, message: String) {
+    inner.reject(message);
+}
+
 /// Compile-time typed wrapper around [`Completer`] enforcing the contract's Promise return `T`.
 pub struct TypedCompleter<T> {
     inner: Completer,
@@ -615,7 +633,7 @@ impl<T> TypedCompleter<T> {
     /// Rejects the JS Promise with `Error(message)`.
     #[inline]
     pub fn reject(self, message: impl Into<String>) {
-        self.inner.reject(message);
+        reject_completer(self.inner, message.into());
     }
 
     /// Extracts the underlying untyped [`Completer`] when forwarding into an existing host queue.
