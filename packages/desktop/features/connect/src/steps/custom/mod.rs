@@ -217,7 +217,9 @@ pub(crate) fn ensure_initial_search(host: &mut dyn ConnectHost, only_when_manual
 
 /// Closes open autocomplete suggestions; returns `true` if Escape was consumed.
 pub(crate) fn dismiss_suggestions(host: &mut dyn ConnectHost, tx: &mut Tx) -> bool {
-    let open = host.connect().dialog().and_then(|o| o.custom.as_deref()).is_some_and(|f| f.suggestions.is_open());
+    let open = host.connect().dialog().is_some_and(|o| {
+        o.dialog.custom_step() == Some(Step::Models) && o.custom.as_deref().is_some_and(|f| f.suggestions.is_open())
+    });
     if !open {
         return false;
     }

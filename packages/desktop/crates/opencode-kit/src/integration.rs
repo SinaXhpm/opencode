@@ -529,8 +529,6 @@ impl Server {
         self.call("GET", &format!("/api/mcp{}", location_query(dir)), None).await.map(|v| parse_mcp(&v))
     }
 
-    /// Connects (`enabled`) or disconnects an MCP server of a location
-    /// (`MCP_TOGGLE_TIMEOUT_MS = 60_000`, `packages/app/src/providers/connect/mcp-machine.ts:2`).
     /// Searches the server's bundled/cached models.dev catalog for chat model autocomplete
     /// (`GET /api/experimental/model/catalog`).
     pub async fn search_model_catalog(&self, query: &str) -> Result<Vec<CatalogModel>, String> {
@@ -607,6 +605,8 @@ impl Server {
         self.call("POST", &path, Some(Value::Object(body))).await.map(|_| ())
     }
 
+    /// Connects (`enabled`) or disconnects an MCP server of a location
+    /// (`MCP_TOGGLE_TIMEOUT_MS = 60_000`, `packages/app/src/providers/connect/mcp-machine.ts:2`).
     pub async fn mcp_toggle(&self, name: &str, dir: Option<&str>, enabled: bool) -> Result<(), String> {
         let verb = if enabled { "connect" } else { "disconnect" };
         let path = format!("/api/experimental/mcp/{}/{verb}{}", encode_component(name), location_query(dir));

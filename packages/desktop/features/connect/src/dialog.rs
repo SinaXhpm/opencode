@@ -224,6 +224,8 @@ pub enum Effect {
     Reveal(String),
     Connected(String),
     Toast(String),
+    /// A custom provider was saved, but none of its models loaded in time.
+    NoModels(String),
     /// Runs the composer, or a new session, with the model `provider:id` and optional variant.
     Apply { key: String, variant: Option<String> },
     Close,
@@ -319,6 +321,10 @@ fn custom_transition(d: &Dialog, step: CustomStep, submit: &CustomSubmit, event:
         let p = Provider { id: provider_id.clone(), accounts: Accounts::default(), step: Step::Models, closed: false };
         let next = Dialog { session: d.session + 1, group: None, mode: Mode::Provider(Box::new(p.clone())), ..d.clone() };
         let (done, finish_effects) = finish(&next, &p, has_models, None, ReturnTo::Picker);
+        if !has_models {
+            effects.extend([Effect::Sync, Effect::NoModels(provider_id), Effect::Close]);
+            return (done, effects);
+        }
         effects.extend([Effect::Sync, Effect::Connected(provider_id.clone()), Effect::Reveal(provider_id)]);
         effects.extend(finish_effects);
         return (done, effects);

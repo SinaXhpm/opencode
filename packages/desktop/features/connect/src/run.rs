@@ -467,6 +467,10 @@ pub(crate) fn run_effect(host: &mut dyn ConnectHost, server: &ServerKey, dir: Op
             host.reveal_models(&keys);
         }
         Effect::Connected(_) => {}
+        Effect::NoModels(provider) => host.toast_fail(
+            opencode_i18n::t!("rune.connect.custom.noModels.title", provider = crate::provider_name(host, &provider)),
+            opencode_i18n::t!("rune.connect.custom.noModels.description").to_owned(),
+        ),
         Effect::Toast(provider) => {
             let name = crate::provider_name(host, &provider);
             let description = if crate::connection_models(host, &provider).is_empty() {

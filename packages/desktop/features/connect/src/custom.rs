@@ -249,8 +249,9 @@ impl ModelRow {
             id,
             model_id: TextEdit::new(&entry.id),
             name: TextEdit::new(&entry.name),
-            context: TextEdit::new(entry.context.to_string()),
-            output: TextEdit::new(entry.output.to_string()),
+            // models.dev lists 0 for a limit it doesn't know, which the form would refuse.
+            context: TextEdit::new(if entry.context == 0 { String::new() } else { entry.context.to_string() }),
+            output: TextEdit::new(if entry.output == 0 { String::new() } else { entry.output.to_string() }),
             tools: entry.tools,
             images: entry.images,
             reasoning: entry.reasoning,

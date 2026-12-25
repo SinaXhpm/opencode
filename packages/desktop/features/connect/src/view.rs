@@ -124,7 +124,7 @@ pub fn groups(host: &dyn ConnectHost) -> Vec<(&'static str, Vec<Row>)> {
     // Last in Services rather than pinned above the catalog.
     let custom_title = opencode_i18n::t!("rune.connect.custom.title");
     let custom_hay = format!("{custom_title} {} custom openai anthropic", opencode_i18n::t!("rune.connect.custom.row.description"));
-    if fold.contains(&custom_hay, &query) {
+    if fold.contains(&custom_hay, query) {
         services.push(Row { id: crate::custom::ROW_ID.into(), name: custom_title.into(), account: None, needs_sign_in: false, disabled: false });
     }
     [
