@@ -21,7 +21,7 @@ import { configuredAPIKey, foldProvider } from "./configured.js"
 import { catalogModel, chatAuth, fingerprint } from "./gateway.js"
 
 // These discover their models in their own plugins.
-const owned = new Set(["bifrost", "kong", "litellm", "portkey"])
+export const owned: ReadonlySet<string> = new Set(["bifrost", "kong", "litellm", "portkey"])
 const openaiCompatible = "@opencode/ai/providers/openai-compatible"
 // LiteLLM omits `mode` for deployments it has no metadata for, and serves "responses" models through chat completions.
 const chatModes = new Set(["chat", "responses"])

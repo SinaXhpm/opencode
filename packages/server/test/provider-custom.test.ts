@@ -64,7 +64,9 @@ it.live(
         data: [{ integrationID: "acme", label: "Acme Gateway" }],
       })
       // Providers and models reload from the config change in the background, like a hand edit.
-      const models = yield* eventually(get("/api/model"), (body) => JSON.stringify(body).includes('"providerID":"acme"'))
+      const models = yield* eventually(get("/api/model"), (body) =>
+        JSON.stringify(body).includes('"providerID":"acme"'),
+      )
       expect(models).toMatchObject({
         data: expect.arrayContaining([
           expect.objectContaining({ providerID: "acme", id: "qwen3-coder", name: "Qwen 3 Coder" }),
@@ -123,14 +125,59 @@ it.live(
       expect(yield* create({ ...acme, id: "Acme Gateway" })).toBe(400)
       expect(yield* create({ ...acme, baseURL: "llm.acme.example" })).toBe(400)
       expect(yield* create({ ...acme, headers: { "": "value" } })).toBe(400)
+      expect(yield* create({ ...acme, headers: { "X Team": "core" } })).toBe(400)
+      expect(yield* create({ ...acme, headers: { "x-team": "core\nteam" } })).toBe(400)
       expect(yield* create({ ...acme, models: [] })).toBe(400)
       expect(yield* create({ ...acme, models: undefined })).toBe(400)
       expect(yield* create({ ...acme, models: [{ id: "m", context: 0 }] })).toBe(400)
-      expect(yield* create({ ...acme, discovery: { format: "openai", path: "no-leading-slash" }, models: [] })).toBe(400)
+      expect(yield* create({ ...acme, discovery: { format: "openai", path: "no-leading-slash" }, models: [] })).toBe(
+        400,
+      )
+      expect(yield* create({ ...acme, id: "portkey", discovery: { format: "openai" }, models: [] })).toBe(400)
       expect(yield* Effect.promise(() => fs.readdir(tmp.path))).not.toContain("opencode.jsonc")
     }),
   15_000,
 )
+
+// Starts a live server for each global config that would keep a new provider from loading.
+for (const { reason, text, kind } of [
+  { reason: "malformed", text: `{\n  "shell": "bash",\n  "model": \n`, kind: "config_write" },
+  {
+    reason: "limited to other providers",
+    text: `{ "enabled_providers": ["anthropic"] }\n`,
+    kind: "integration_policy",
+  },
+])
+  it.live(
+    `saves neither a provider nor its key when the global config is ${reason}`,
+    () =>
+      Effect.gen(function* () {
+        const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-provider-custom-refused-")))
+        const config = path.join(tmp.path, "opencode.jsonc")
+        yield* Effect.promise(() => fs.writeFile(config, text))
+        const server = yield* startServer(tmp.path)
+        const url = (route: string) => {
+          const result = new URL(route, server.base)
+          result.searchParams.set("location[directory]", tmp.path)
+          return result
+        }
+        const response = yield* Effect.promise(() =>
+          fetch(url("/api/experimental/provider/custom"), {
+            method: "POST",
+            headers: { ...server.headers, "content-type": "application/json" },
+            body: JSON.stringify(acme),
+          }),
+        )
+        expect(response.status).toBe(400)
+        expect(yield* Effect.promise(() => response.json())).toMatchObject({ _tag: "InvalidRequestError", kind })
+        expect(yield* Effect.promise(() => fs.readFile(config, "utf8"))).toBe(text)
+        const credentials = yield* Effect.promise(() =>
+          fetch(url("/api/credential"), { headers: server.headers }).then((result) => result.json()),
+        )
+        expect(credentials).toMatchObject({ data: [] })
+      }),
+    15_000,
+  )
 
 // Starts a live server and verifies model limits, capabilities, discovery, and models.dev catalog search.
 it.live(
@@ -171,7 +218,9 @@ it.live(
       expect(new Set(ids).size).toBe(ids.length)
       const defaultCatalog = Schema.decodeUnknownSync(Schema.Array(CatalogEntry))(
         yield* Effect.promise(() =>
-          fetch(new URL("/api/experimental/model/catalog", server.base), { headers: server.headers }).then((r) => r.json()),
+          fetch(new URL("/api/experimental/model/catalog", server.base), { headers: server.headers }).then((r) =>
+            r.json(),
+          ),
         ),
       )
       expect(defaultCatalog.length).toBeGreaterThan(0)
@@ -196,7 +245,9 @@ it.live(
         ],
       })
       expect(res.status).toBe(204)
-      const models = yield* eventually(get("/api/model"), (body) => JSON.stringify(body).includes('"providerID":"tuned"'))
+      const models = yield* eventually(get("/api/model"), (body) =>
+        JSON.stringify(body).includes('"providerID":"tuned"'),
+      )
       expect(models).toMatchObject({
         data: expect.arrayContaining([
           expect.objectContaining({
@@ -247,7 +298,9 @@ it.live(
           },
         },
       })
-      const discovered = yield* eventually(get("/api/model"), (body) => JSON.stringify(body).includes('"providerID":"auto-gw"'))
+      const discovered = yield* eventually(get("/api/model"), (body) =>
+        JSON.stringify(body).includes('"providerID":"auto-gw"'),
+      )
       expect(discovered).toMatchObject({
         data: expect.arrayContaining([
           expect.objectContaining({

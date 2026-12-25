@@ -1,6 +1,8 @@
 import { Config } from "@opencode/core/config"
 import { Credential } from "@opencode/core/credential"
 import { Integration } from "@opencode/core/integration"
+import { ManagedPolicy } from "@opencode/core/managed-policy"
+import { owned } from "@opencode/core/plugin/provider/discovery"
 import { Provider } from "@opencode/core/provider"
 import { ConflictError, InvalidRequestError, ProviderNotFoundError } from "@opencode/protocol/errors"
 import type { ConfigProvider } from "@opencode/schema/config/provider"
@@ -71,17 +73,25 @@ export const ProviderHandler = HttpApiBuilder.group(Api, "server.provider", (han
         "provider.custom.create",
         Effect.fn(function* (ctx) {
           const input = ctx.payload
-          if (input.headers && Object.keys(input.headers).some((name) => !name.trim()))
-            return yield* new InvalidRequestError({ message: "Header name is required" })
+          yield* Effect.try({
+            try: () => new Headers(input.headers),
+            catch: (cause) =>
+              new InvalidRequestError({ message: cause instanceof Error ? cause.message : "Invalid header" }),
+          })
           const models = input.models ?? []
           if (input.discovery === undefined && models.length === 0)
             return yield* new InvalidRequestError({ message: "Enable discovery or add at least one model" })
+          if (input.discovery !== undefined && owned.has(input.id))
+            return yield* new InvalidRequestError({
+              message: `Model discovery works differently for the provider ID ${input.id}, choose another ID`,
+            })
           const providers = yield* Provider.Service
           const integrations = yield* Integration.Service
           const config = yield* Config.Service
           const providerID = Provider.ID.make(input.id)
           const integrationID = Integration.ID.make(input.id)
-          const configured = (yield* config.entries()).some(
+          const entries = yield* config.entries()
+          const configured = entries.some(
             (entry) =>
               entry.type === "document" &&
               entry.info.providers !== undefined &&
@@ -91,6 +101,12 @@ export const ProviderHandler = HttpApiBuilder.group(Api, "server.provider", (han
           if (configured || (yield* providers.get(providerID)) || (yield* integrations.get(integrationID)))
             return yield* new ConflictError({ resource: input.id, message: `Provider already exists: ${input.id}` })
           yield* requireConnectable(integrationID)
+          const denied = ManagedPolicy.match(ManagedPolicy.statements(entries), "provider.use", input.id)
+          if (denied?.effect === "deny")
+            return yield* new InvalidRequestError({
+              message: `${denied.message}: provider ${input.id} is not allowed`,
+              kind: "integration_policy",
+            })
           if (!config.provider) return yield* Effect.die(new Error("Config updates are unavailable"))
           const discovery =
             input.discovery !== undefined
@@ -100,29 +116,31 @@ export const ProviderHandler = HttpApiBuilder.group(Api, "server.provider", (han
                 }
               : undefined
           const credentials = yield* Credential.Service
-          // Stored first: a provider written without its key would make a retry fail as already existing.
-          const credential = input.apiKey
-            ? yield* credentials.create({
-                integrationID,
-                label: input.name,
-                value: { type: "key", key: input.apiKey },
-              })
-            : undefined
-          yield* config
-            .provider(input.id, {
-              name: input.name,
-              package: input.package,
-              settings: { baseURL: input.baseURL },
-              ...(input.headers ? { headers: input.headers } : {}),
-              ...(discovery !== undefined ? { discovery } : {}),
-              ...(models.length > 0
-                ? { models: Object.fromEntries(models.map((model) => [model.id, toModelConfig(model)])) }
-                : {}),
-            })
-            .pipe(
-              Effect.orDie,
+          const save = config.provider(input.id, {
+            name: input.name,
+            package: input.package,
+            settings: { baseURL: input.baseURL },
+            ...(input.headers ? { headers: input.headers } : {}),
+            ...(discovery !== undefined ? { discovery } : {}),
+            ...(models.length > 0
+              ? { models: Object.fromEntries(models.map((model) => [model.id, toModelConfig(model)])) }
+              : {}),
+          })
+          // The key is stored first, and a client that gives up midway doesn't stop the rest: a provider written without
+          // its key would make a retry fail as already existing.
+          yield* Effect.gen(function* () {
+            const credential = input.apiKey
+              ? yield* credentials.create({
+                  integrationID,
+                  label: input.name,
+                  value: { type: "key", key: input.apiKey },
+                })
+              : undefined
+            yield* save.pipe(
+              Effect.mapError((error) => new InvalidRequestError({ message: error.message, kind: "config_write" })),
               Effect.onError(() => (credential ? credentials.remove(credential.id) : Effect.void)),
             )
+          }).pipe(Effect.uninterruptible)
           return HttpApiSchema.NoContent.make()
         }),
       )

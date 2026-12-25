@@ -594,9 +594,14 @@ export const layer = (options?: Options) =>
 
       const update = Effect.fn("Config.update")((patch: Patch) => writeGlobal((text) => applyPatch(text, patch)))
 
-      const provider = Effect.fn("Config.provider")(
-        (providerID: string, info: typeof ConfigProvider.Info.Encoded) =>
-          writeGlobal((text) => editConfigJson(text, ["providers", providerID], info)),
+      const provider = Effect.fn("Config.provider")((providerID: string, info: typeof ConfigProvider.Info.Encoded) =>
+        writeGlobal((text) => {
+          const errors: ParseError[] = []
+          parse(text, errors, { allowTrailingComma: true, allowEmptyContent: true })
+          // A malformed document is rejected as a whole, so a provider written into it would never load.
+          if (errors.length) throw new Error("the global config has a syntax error, fix it and try again")
+          return editConfigJson(text, ["providers", providerID], info)
+        }),
       )
 
       return Service.of({
