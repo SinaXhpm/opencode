@@ -46,8 +46,6 @@ pub fn browser_overlay_accent(app: &dyn BrowserSurfaceHost, tab_id: u64) -> bool
 pub fn open_browser_element_comment(app: &mut dyn BrowserSurfaceHost, element: PickedElement) {
     let tab_id = element.tab_id;
     let backend_id = element.backend_node_id;
-    let needs_describe =
-        element.rect[2] <= 0.0 || element.rect[3] <= 0.0 || element.selector.starts_with("node#");
     let Some(url) = app.browser().host.tab(tab_id).map(|tab| tab.url.clone()) else {
         return;
     };
@@ -61,13 +59,14 @@ pub fn open_browser_element_comment(app: &mut dyn BrowserSurfaceHost, element: P
         tab_id,
         url,
         element,
+        seen: comment_describe::Seen::default(),
         draft,
         field: Field::default(),
         editor_h: Cell::new(0.0),
         editor_initial_h: Cell::new(0.0),
     };
-    if needs_describe && backend_id > 0 {
-        comment_describe::PendingDescribe::start(app, tab_id, backend_id);
+    if backend_id > 0 {
+        comment_describe::Describe::start(app, tab_id, backend_id);
     }
 }
 
@@ -144,7 +143,7 @@ pub fn poll(app: &mut dyn BrowserSurfaceHost, tx: &mut Tx) -> bool {
             changed = true;
         }
     }
-    changed |= comment_describe::PendingDescribe::poll(app);
+    changed |= comment_describe::Describe::poll(app);
     if let Some((attempt, items)) = app.browser_untracked().overlay.mention_fetch.take() {
         step_field(
             app,
@@ -252,22 +251,24 @@ fn submit_overlay(app: &mut dyn BrowserSurfaceHost, send: bool, tx: &mut Tx) {
     let ov = &mut app.browser_mut().overlay;
     let prev = std::mem::take(&mut ov.state);
     disarm_mention_wake(ov, tx);
-    let (note, from) = match prev {
+    let (note, picture, from) = match prev {
         Overlay::Idle => return,
-        Overlay::Commenting { tab_id, url, element, draft, .. } => {
+        Overlay::Commenting { tab_id, url, element, seen, draft, .. } => {
             let live = app.browser().host.tab(tab_id).is_some_and(|t| t.url == url);
             let src = if draft.text.trim().is_empty() {
                 "browser-comment-editor"
             } else {
                 "browser-comment-field"
             };
-            (comment_describe::element_note(tab_id, &url, &element, live, draft.text.trim()), src)
+            let note =
+                comment_describe::element_note(tab_id, &url, &element, &seen.details, live, draft.text.trim());
+            (note, seen.picture, src)
         }
         Overlay::Noting { tab_id, url, title, draft, .. } => {
-            (comment_describe::page_note(tab_id, &url, &title, draft.text.trim()), "browser-note-field")
+            (comment_describe::page_note(tab_id, &url, &title, draft.text.trim()), None, "browser-note-field")
         }
     };
-    app.submit_browser_note(note, send, from, tx);
+    app.submit_browser_note(note, picture, send, from, tx);
 }
 
 pub(super) fn on_edit_draft(app: &mut dyn BrowserSurfaceHost) -> &mut TextEdit {

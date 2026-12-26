@@ -84,7 +84,7 @@ impl BrowserSurfaceHost for App {
             fn vis_host_cells(&self) -> VisHostCells = vis_host_cells;
             fn residency_host_cells(&self) -> ResidencyHostCells = residency_host_cells;
             fn version_host_stamp(&self) -> (CellStamp, bool) = version_host_stamp;
-            fn submit_browser_note(&mut self, note: NoteComment, send: bool, from: &'static str, tx: &mut Tx) = submit_browser_note;
+            fn submit_browser_note(&mut self, note: NoteComment, picture: Option<Arc<[u8]>>, send: bool, from: &'static str, tx: &mut Tx) = submit_browser_note;
     }
 
     crate::kernel::forward_self_to! {

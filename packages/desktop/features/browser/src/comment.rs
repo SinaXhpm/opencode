@@ -5,6 +5,7 @@
 mod input;
 
 use std::cell::Cell;
+use std::sync::Arc;
 
 use browser_pane::PickedElement;
 use opencode_ui::compact_comment::{
@@ -43,6 +44,7 @@ pub enum Overlay {
         tab_id: u64,
         url: String,
         element: PickedElement,
+        seen: super::comment_describe::Seen,
         draft: TextEdit,
         field: Field,
         editor_h: Cell<f32>,
@@ -66,7 +68,7 @@ impl Default for Overlay {
 #[derive(Default)]
 pub struct BrowserOverlay {
     pub state: Overlay,
-    pub(super) describe: super::comment_describe::PendingDescribe,
+    pub(super) describe: super::comment_describe::Describe,
     seq: Seq,
     mention_fetch: opencode_kit::async_task::AsyncLatest<(Attempt, Option<Vec<String>>)>,
     /// Deadline armed under `BROWSER_COMMENT_MENTION_WAKE_KEY`; kept in a `Cell` so polls do not
@@ -96,25 +98,43 @@ impl BrowserOverlay {
         matches!(&self.state, Overlay::Commenting { tab_id: id, .. } if *id == tab_id)
     }
 
-    pub(super) fn commenting_backend_id(&self, tab_id: u64) -> Option<i64> {
+    /// The picked node when the engine named it only by its id, so its place is still to be found.
+    pub(super) fn unplaced_backend_id(&self, tab_id: u64) -> Option<i64> {
         match &self.state {
-            Overlay::Commenting { tab_id: id, element, .. } if *id == tab_id => Some(element.backend_node_id),
+            Overlay::Commenting { tab_id: id, element, .. }
+                if *id == tab_id && super::comment_describe::is_placeholder(element) =>
+            {
+                Some(element.backend_node_id)
+            }
             _ => None,
         }
     }
 
     pub(super) fn apply_described(&mut self, tab_id: u64, obj: &serde_json::Map<String, serde_json::Value>) -> bool {
-        let Overlay::Commenting { tab_id: id, element, editor_initial_h, .. } = &mut self.state else {
+        let Overlay::Commenting { tab_id: id, element, seen, editor_initial_h, .. } = &mut self.state else {
             return false;
         };
         if *id != tab_id {
             return false;
         }
-        let got_rect = super::comment_describe::apply_object(element, obj);
-        if got_rect {
-            editor_initial_h.set(0.0);
+        // An engine that already named the element keeps its selector, which may cross shadow roots.
+        let placed = !super::comment_describe::is_placeholder(element) || {
+            let got_rect = super::comment_describe::apply_object(element, obj);
+            if got_rect {
+                editor_initial_h.set(0.0);
+            }
+            got_rect
+        };
+        seen.details = super::comment_describe::element_details(element.rect, obj);
+        placed
+    }
+
+    pub(super) fn apply_picture(&mut self, tab_id: u64, picture: Arc<[u8]>) {
+        if let Overlay::Commenting { tab_id: id, seen, .. } = &mut self.state
+            && *id == tab_id
+        {
+            seen.picture = Some(picture);
         }
-        got_rect
     }
 
     pub(super) fn apply_rect(&mut self, tab_id: u64, rect: [f32; 4]) -> bool {

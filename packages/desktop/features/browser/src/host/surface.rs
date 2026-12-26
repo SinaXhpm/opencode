@@ -262,9 +262,11 @@ pub trait BrowserSurfaceHost: BrowserLinksHost {
     fn quote_follow_up(&self) -> FollowUp;
     fn can_send_comment(&self) -> bool;
     fn prepare_comment_path_search(&self, query: &str) -> PathSearch;
+    /// `picture` is a JPEG of what the note is about, for a model that can see it.
     fn submit_browser_note(
         &mut self,
         note: NoteComment,
+        picture: Option<Arc<[u8]>>,
         send: bool,
         from: &'static str,
         tx: &mut Tx,

@@ -1,9 +1,12 @@
 //! Non-panel helper functions backing [`super::surface`] (`impl BrowserSurfaceHost for App`).
 
+use std::sync::Arc;
+
 use opencode_feature_annotations::quote::QuoteHost as _;
-use opencode_kit::model::NoteComment;
+use opencode_kit::model::{Attachment, NoteComment};
 use opencode_kit::servers::ServerKey;
 use rune::{Tracked, Tx};
+use session_view::composer::ComposerHost as _;
 
 use crate::panels::SIDE;
 use crate::plugin_host::native::embeds::EMBEDS;
@@ -141,14 +144,34 @@ pub(super) fn version_host_stamp(app: &App) -> (CellStamp, bool) {
     (slot_cell(app, &EMBEDS), Tracked::untracked(&app.composer).focused)
 }
 
+fn attach_picture(app: &mut App, bytes: Arc<[u8]>) {
+    if !crate::dropzone::accepts_attachments(app) || !app.composer_accepts_images() {
+        return;
+    }
+    let files = &mut app.composer_ext.attach.files;
+    if files.iter().any(|f| f.bytes == bytes) {
+        return;
+    }
+    let taken = files.iter().filter(|f| f.name.starts_with("picked-element")).count();
+    let name = format!("picked-element-{}.jpg", taken + 1);
+    files.push(Attachment { mime: "image/jpeg".into(), name, bytes, media: None });
+    app.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_cache();
+    app.suggest_edited();
+}
+
 pub(super) fn submit_browser_note(
     app: &mut App,
     note: NoteComment,
+    picture: Option<Arc<[u8]>>,
     send: bool,
     from: &'static str,
     tx: &mut Tx,
 ) {
     let key = app.quotes_mut().push(note);
+    // A comment sent on its own goes as text; its picture would stay behind in the draft.
+    if !send && let Some(bytes) = picture {
+        attach_picture(app, bytes);
+    }
     if send {
         if App::send_comment(app, key, false, Some(from), tx).is_some() {
             app.quotes_mut().remove(key);
