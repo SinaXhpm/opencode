@@ -12,7 +12,7 @@ import { KV } from "../kv.js"
 
 export class DisabledError extends Schema.TaggedError<DisabledError>()("TelegramSettings.DisabledError", {}) {
   override get message() {
-    return "Telegram remote control is disabled; start the server with OPENCODE_FLAGS=telegram."
+    return "Telegram remote control is disabled; start the server without -telegram in OPENCODE_FLAGS."
   }
 }
 

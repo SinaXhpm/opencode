@@ -30,7 +30,7 @@ const document = (experimental?: ConstructorParameters<typeof ConfigExperimental
     info: new Info(experimental === undefined ? {} : { experimental: new ConfigExperimental.Info(experimental) }),
   })
 
-// Build defaults and both wildcards leave opt-in flags off.
+// Build defaults and both wildcards leave opt-in flags off. Telegram is on where nothing turns it off.
 const every = (
   state: Flag.State,
   local: Flag.State = { enabled: false, source: "default" },
@@ -39,6 +39,7 @@ const every = (
   todo: { enabled: false, source: "default" },
   model_speeds: { enabled: false, source: "default" },
   credential_encryption: { enabled: false, source: "default" },
+  telegram: state.source === "default" ? { enabled: true, source: "default" } : state,
   opencode_api: local,
 })
 

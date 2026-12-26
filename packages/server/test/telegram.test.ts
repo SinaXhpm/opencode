@@ -1,6 +1,7 @@
 import path from "node:path"
 import { expect } from "bun:test"
 import { OpenCode } from "@opencode/client"
+import { Flag } from "@opencode/core/flag"
 import { Effect } from "effect"
 import { tmpdirScoped } from "../../core/test/fixture/tmpdir"
 import { waitUntil } from "../../core/test/lib/eventually"
@@ -352,7 +353,7 @@ it.live("is unavailable while the telegram flag is off", () =>
       handler(new Request("http://opencode.local/api/experimental/telegram")),
     )
     expect(response.status).toBe(403)
-  }),
+  }).pipe(Effect.provideService(Flag.Overrides, "-telegram")),
 )
 
 it.live(

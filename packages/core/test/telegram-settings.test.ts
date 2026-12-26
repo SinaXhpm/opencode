@@ -50,7 +50,7 @@ describe("TelegramSettings", () => {
       }),
   )
 
-  settings(CredentialKey.fixed(new Uint8Array(32))).effect("does nothing while the flag is off", () =>
+  settings(CredentialKey.fixed(new Uint8Array(32)), "-telegram").effect("does nothing while the flag is off", () =>
     Effect.gen(function* () {
       const settings = yield* TelegramSettings.Service
       const kv = yield* KV.Service

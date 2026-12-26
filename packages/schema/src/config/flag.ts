@@ -4,8 +4,8 @@ export * as ConfigFlag from "./flag.js"
 export const wildcard = "all"
 
 /**
- * Flags default to on in local and dev builds and off in releases, except for `optInOnly` flags, which must be
- * named explicitly in `experimental.<key>` or `OPENCODE_FLAGS`. Read a flag with Core's `Flag.enabled("<key>")`.
+ * Flags default to on in local and dev builds and off in releases, except for `everyBuild` flags, which are on in
+ * releases too, and `optInOnly` flags, which must be named explicitly in `experimental.<key>` or `OPENCODE_FLAGS`. Read a flag with Core's `Flag.enabled("<key>")`.
  */
 export const registry = {
   todo: "Enable the experimental todowrite tool. Off by default in every build, including local and dev; opt in with OPENCODE_FLAGS=todo or experimental.todo: true.",
@@ -56,12 +56,15 @@ export const registry = {
   credential_encryption:
     "Encrypt saved accounts in the database (their tokens, keys and proxies) with AES-256-GCM, under a key kept in the operating system's credential store (Windows Credential Manager, the macOS Keychain or the Linux Secret Service) or in a key file in the data directory where there is none. Off by default in every build, including local and dev, because an app without it that shares the database shows encrypted accounts as signed out; opt in with OPENCODE_FLAGS=credential_encryption: credentials are global, so project config can't turn it on or off. Accounts encrypted while it was on stay readable after it is turned off, and are stored unencrypted again as they change.",
   telegram:
-    "Control this server's chats from a Telegram group through a bot: send prompts, answer questions and permission requests, and get each finished turn's answer. Everyone in the group can do so. Set it with OPENCODE_FLAGS: one bot serves the whole server, so project config can't turn it on or off.",
+    "Control this server's chats from a Telegram group through a bot: send prompts, answer questions and permission requests, and get each finished turn's answer. Everyone in the group can do so. On by default in every build, and idle until a bot is set up; turn it off with OPENCODE_FLAGS=-telegram: one bot serves the whole server, so project config can't turn it on or off.",
 } as const satisfies Record<string, string>
 export type Key = keyof typeof registry
 
 /** Flags the server reports to clients at `GET /api/experimental/flag`, so they can adapt their UI. */
 export const ui: readonly Key[] = ["full_codemode", "mcp_apps", "sidebar_multi_select", "no_project"]
+
+/** Flags on by default in releases as well as in local and dev builds. */
+export const everyBuild: ReadonlySet<Key> = new Set(["telegram"])
 
 export const optInOnly: ReadonlySet<Key> = new Set(["todo", "model_speeds", "credential_encryption"])
 
