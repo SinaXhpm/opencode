@@ -185,10 +185,30 @@ impl binding::Service for ComposerServiceHost {
     fn set_text(&self, _ctx: &mut HostCtx<'_>, text: String) -> JsResult<()> {
         self.check_origin("Composer.SetText")?;
         edit_composer_later("Composer.SetText", false, move |s| {
-            // Replace via select-all + insert to preserve undo history rather than wiping it.
-            let len = s.composer.text.len();
-            s.composer.set_selection(0, len);
-            s.composer.insert(&text);
+            // Replace via select-all + insert to preserve undo history rather than wiping it. A
+            // mention whose text is still there stays one.
+            let pills: Vec<(String, String)> = s
+                .composer
+                .pills()
+                .map(|(range, id)| (id.to_owned(), s.composer.text[range].to_owned()))
+                .collect();
+            s.composer.undo_group(|e| {
+                let len = e.text.len();
+                e.set_selection(0, len);
+                e.insert(&text);
+                for (id, label) in pills {
+                    let free = e
+                        .text
+                        .match_indices(&label)
+                        .map(|(at, _)| at..at + label.len())
+                        .find(|r| e.pills().all(|(p, _)| p.end <= r.start || r.end <= p.start));
+                    if let Some(range) = free {
+                        e.replace_with_pill(range, id, &label);
+                    }
+                }
+                let end = e.text.len();
+                e.set_selection(end, end);
+            });
             if text.is_empty() && !s.composer.text.is_empty() {
                 s.composer.replace_text(String::new());
             }

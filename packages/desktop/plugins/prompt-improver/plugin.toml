@@ -1,0 +1,11 @@
+#:schema ../plugin.schema.json
+id = "prompt-improver"
+name = "Prompt improver"
+version = "1.0.0"
+contract = "1.22"
+description = "Improve prompt: sorts a rough message into task, place and limits, fills in matching files, asks for what is missing, and can polish it with a chosen model"
+entry = "init.js"
+capabilities = ["embeds", "server-write"]
+
+[[stores]]
+name = "model"
