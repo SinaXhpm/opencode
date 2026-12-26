@@ -2,36 +2,38 @@ name: local-build
 
 # Builds a personal Windows x64 install of this branch: the Rune desktop setup plus the matching
 # opencode server CLI, bundled inside it, so UI that calls a new server endpoint has a server that
-# answers. Not a release: the artifacts are unsigned, the version is local, and nothing is published.
+# answers. Not a release: the setup is unsigned, never updates itself, and nothing is published.
+# Channel stable installs in place of the official app and shares its sessions; dev installs beside it.
 #
 #   gh workflow run local-build.yml --ref <branch>
 #
-# GitHub only offers that once this file is on the default branch, so pushing custom-provider starts it too.
+# GitHub only offers that once this file is on the default branch, so pushing these branches starts it too.
 
 on:
   push:
-    branches: [custom-provider]
+    branches: [custom-provider, prompt-improver]
   workflow_dispatch:
     inputs:
       version:
-        description: Version stamped into both binaries
+        description: Version stamped into both binaries; <official version>-fork.<run> when empty
         type: string
-        default: 0.0.0-local
       channel:
         description: Build channel; dev installs beside an official stable OpenCode
         type: choice
-        options: [dev, stable]
-        default: dev
+        options: [stable, dev]
+        default: stable
 
 permissions:
   contents: read
 
 env:
   CARGO_INCREMENTAL: "0"
-  OPENCODE_VERSION: ${{ inputs.version || '0.0.0-local' }}
-  OPENCODE_CHANNEL: ${{ inputs.channel == 'stable' && 'latest' || 'dev' }}
-  OPENCODE_RUNE_VERSION: ${{ inputs.version || '0.0.0-local' }}
-  OPENCODE_RUNE_BUILD_CHANNEL: ${{ inputs.channel || 'dev' }}
+  # Its own version for every run: the app keeps a server that is already running when the versions match.
+  OPENCODE_VERSION: ${{ inputs.version || format('2.6.7-fork.{0}', github.run_number) }}
+  OPENCODE_CHANNEL: ${{ inputs.channel == 'dev' && 'dev' || 'latest' }}
+  OPENCODE_RUNE_VERSION: ${{ inputs.version || format('2.6.7-fork.{0}', github.run_number) }}
+  OPENCODE_RUNE_BUILD_CHANNEL: ${{ inputs.channel || 'stable' }}
+  OPENCODE_DISABLE_AUTOUPDATE: "1" # compiled in: an official update would replace this build
 
 jobs:
   # Cross-compiles the Windows CLI on Linux, the way the release workflow's build-cli job does.
@@ -112,14 +114,14 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           $payload = Join-Path $out "OpenCode-Rune-$env:OPENCODE_RUNE_VERSION-windows-x64.tar.zst"
           $entries = @(Get-ChildItem -LiteralPath $stage | Sort-Object Name | ForEach-Object Name)
-          & "$env:SystemRoot\System32\tar.exe" --format paxr --zstd --options 'zstd:compression-level=3,zstd:threads=0' -cf $payload -C $stage -- @entries
+          & "$env:SystemRoot\System32\tar.exe" --format paxr --zstd --options 'zstd:compression-level=19,zstd:threads=0' -cf $payload -C $stage -- @entries
           if ($LASTEXITCODE -ne 0) { throw "packing $payload failed" }
           apps/installer/scripts/package.ps1 -Out $out -Arch x64 -Profile release-thin -Payload $payload
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: opencode-rune-windows-x64
-          path: ${{ runner.temp }}/out
+          name: opencode-setup-windows-x64
+          path: ${{ runner.temp }}/out/*-setup.exe
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
