@@ -23,7 +23,7 @@ const H: f32 = super::HEAD_H;
 const FIELD_H: f32 = 28.0;
 
 /// What a folded section's tabs are doing, most pressing first.
-fn mark(s: &App, tabs: &[usize]) -> Option<TabItemStatus> {
+pub(crate) fn mark(s: &App, tabs: &[usize]) -> Option<TabItemStatus> {
     let mut best = None;
     for status in tabs
         .iter()
@@ -318,7 +318,7 @@ pub(crate) fn recent(s: &App, p: &Pal, key: &str, id: &str, name: &str, collapse
 }
 /// The name field: a quiet well the width of a tab's pill under a hairline accent ring, the name
 /// selected so typing replaces it, its text on the label's spine.
-fn name_field(p: &Pal, field: &rune::TextEdit, pad_x: f32, radius: f32) -> El {
+pub(crate) fn name_field(p: &Pal, field: &rune::TextEdit, pad_x: f32, radius: f32) -> El {
     // A 20 pt line box keeps the field's descenders inside its fade.
     let input = session_view::style::field(field, section_head::LABEL.lh(20.0))
         .key(FIELD)

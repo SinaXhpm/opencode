@@ -60,7 +60,7 @@ pub(super) fn fits_group(items: &[Item], uids: &[String], drop: &Drop, g: &model
     let target = match drop {
         Drop::Into { id, .. } => Some(id.as_str()),
         Drop::Before(u) | Drop::After(u) => holder(u),
-        Drop::BeforeSection(_) | Drop::End => None,
+        Drop::BeforeSection(_) | Drop::End | Drop::Onto(_) => None,
     };
     match target {
         Some(id) if model::is_group(id) => uids.iter().all(|u| g.group_of(u) == id),

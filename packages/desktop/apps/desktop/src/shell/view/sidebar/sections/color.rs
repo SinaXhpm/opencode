@@ -17,7 +17,7 @@ pub(crate) enum Rail {
 
 impl Rail {
     fn section(p: &Pal, color: PinColor) -> Rail {
-        Rail::Section(group_colors(color, p.dark).0)
+        Rail::Section(solid(p, color))
     }
 
     /// `section`'s own, in the list and under the pointer.
@@ -34,8 +34,13 @@ impl Rail {
     }
 }
 
+/// `color` itself, as its square's filled.
+pub(crate) fn solid(p: &Pal, color: PinColor) -> Color {
+    group_colors(color, p.dark).0
+}
+
 /// The square before a section's name, on the 16 pt icon grid.
-pub(super) fn square(p: &Pal, color: Option<PinColor>) -> Option<El> {
+pub(crate) fn square(p: &Pal, color: Option<PinColor>) -> Option<El> {
     color.map(|c| section_head::project_badge_slot(group_square(c, p.dark)))
 }
 

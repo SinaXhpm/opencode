@@ -5,4 +5,5 @@ pub mod media;
 pub mod menu;
 pub mod meta;
 pub mod pages;
+pub(crate) mod tab_settings;
 pub mod timeline;

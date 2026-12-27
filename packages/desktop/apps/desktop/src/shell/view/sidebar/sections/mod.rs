@@ -14,10 +14,10 @@ mod row;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod story;
 
-pub(crate) use header::{end_slot as head_end_slot, project_end_slot, recent as recent_header};
-pub(crate) use row::session_facts;
+pub(crate) use header::{end_slot as head_end_slot, mark as head_mark, name_field, project_end_slot, recent as recent_header};
+pub(crate) use row::{session_facts, status_mark};
 pub(super) use row::touch_action_buckets;
-pub(crate) use menu::{run_session_menu, run_tab_menu, session_add_to, tab_menu_lines};
+pub(crate) use menu::{group_menu, run_session_menu, run_tab_menu, session_add_to, tab_menu_lines};
 
 use super::*;
 use color::Rail;

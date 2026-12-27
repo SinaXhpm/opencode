@@ -442,7 +442,7 @@ pub(super) fn item<'a>(
             (draft, hide_avatar, shortcut, show_hints, project_key, fallback_name),
             (switching, spring.map(|sp| (sp.duration.to_bits(), sp.bounce.to_bits()))),
             (sel_on, sel_mod, ctx.sel_active, ctx.can_tear, ctx.touch_controls, ctx.hover_none),
-            label_overlay.as_ref().map(|(lbl, _, _, _, active_pill, max_w)| (lbl.as_str(), *active_pill, max_w.to_bits())),
+            (label_overlay.as_ref().map(|(lbl, _, _, _, active_pill, max_w)| (lbl.as_str(), *active_pill, max_w.to_bits())), ctx.look),
         )
             .hash(&mut h);
         h.finish()
@@ -519,8 +519,12 @@ pub(super) fn item<'a>(
             crate::session_menu::open(s, target, press, tx);
         }
     });
-    let (vertical, hover_none) = (ctx.vertical, ctx.hover_none);
+    let (vertical, hover_none, look) = (ctx.vertical, ctx.hover_none, ctx.look);
     item.decorate(move |slot, density| {
+        let slot = match look {
+            Some(look) => look.paint(slot, &slot_pal),
+            None => slot,
+        };
         if let Some(ver) = slot_ver {
             // `tab::build` applies `aria_tab` to the sibling `pill`, leaves `slot` as
             // `role("none").focusable(false)` before `decorate`, and skips

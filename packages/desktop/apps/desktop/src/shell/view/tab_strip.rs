@@ -4,6 +4,7 @@
 //! when the layout changes (`El::matched`, `shell-tab-{id}`).
 
 pub(crate) mod cache;
+pub(crate) mod groups;
 mod slot;
 mod stamp;
 
@@ -98,6 +99,8 @@ pub(super) struct StripCtx<'a> {
     pub hover_none: bool,
     /// Which browser pages you hear (`App::browser_heard_stamp`): a session's tab shows a speaker.
     pub heard: u64,
+    /// How this tab stands in the top bar's groups.
+    pub look: Option<groups::Look>,
 }
 
 /// The strip keyed `key`, running `orientation`. A horizontal one shares `viewport` points
@@ -368,7 +371,7 @@ fn strip(
         // incoming cross-window drag), while passing `drag_pressed` separately so `slot_ver`
         // invalidates when Rune's `tab_strip` switches motion springs between `REFLOW` and `SNAP`.
         drag_active: drag_moving, drag_pressed, renaming_any, switching, spring, routed_session, show_hints,
-        sel_on, sel_mod, sel_active, can_tear, touch_controls, hover_none, heard,
+        sel_on, sel_mod, sel_active, can_tear, touch_controls, hover_none, heard, look: None,
     };
     let (data, strip_ver) = if let Some(ver) = cached_strip_ver {
         cache::subscribe_hit(s, tabs_len);
@@ -520,6 +523,11 @@ fn strip(
                     s.reorder_visible_tabs(&order, r.from, r.to);
                 }
             });
+        if !vertical {
+            strip = strip.allow_drop_onto(true).drop_onto_dwell(groups::DWELL).on_drop_onto_tx(
+                |s: &mut App, onto, tx: &mut Tx| groups::dropped_onto(s, &onto.id, &onto.target_id, tx),
+            );
+        }
         if !sel_mod {
             strip = strip.drag_state(&s.gestures.tab_drag, |s: &mut App| &mut s.gestures.tab_drag);
         }

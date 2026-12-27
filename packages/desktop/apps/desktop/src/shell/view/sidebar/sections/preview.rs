@@ -78,6 +78,13 @@ pub(crate) fn overlay(s: &App, cx: &mut Cx<App>) -> Vec<El> {
             let Some(lead_pos) = before.tab(lead) else { return Vec::new() };
             let lead_y = origin_y + lead_pos.pill[0] + *dy;
             let count = (uids.len() > 1).then_some(uids.len());
+            if let Some(model::Drop::Onto(uid)) = st.drag.drop()
+                && let (Some(tab), Some(under)) = (s.tab(uid), before.tab(uid))
+            {
+                let top = under.pill[0].min(lead_pos.pill[0] + *dy);
+                let bottom = under.pill[1].max(lead_pos.pill[1] + *dy);
+                cards.extend(grouping(p, &sec::joined(s, tab), [x, origin_y + top, items_w, bottom - top]));
+            }
             // The cards keep the look of the row picked up, wherever they pass; letting go changes it.
             let bare = bare(items, lead);
             for u in uids.iter().filter(|u| *u != lead) {
@@ -186,6 +193,17 @@ pub(crate) fn overlay(s: &App, cx: &mut Cx<App>) -> Vec<El> {
             .raise()
             .children(cards),
     ]
+}
+
+/// Around the tabs in `[x, y, w, h]`, one held over the other: the group letting go makes of them.
+fn grouping(p: &Pal, section: &sec::Section, [x, y, w, h]: [f32; 4]) -> [El; 2] {
+    let tint = section.color.map_or(p.muted, |c| super::color::solid(p, c));
+    let at = |piece: El, y: f32| {
+        piece.absolute(x, 0.0).unmirrored().offset(0.0, y).offset_motion(rune::Anim::INSTANT).motion_intent(rune::MotionIntent::CUT)
+    };
+    let frame = el().key("sec-preview-group").w(w).h(h + 6.0).radius(9.0).fill(tint.alpha(0.16)).box_shadow(Pal::ring_in(tint));
+    let words = crate::view::tab_strip::groups::hint::bubble(p, section, false).key("sec-preview-group-hint");
+    [at(frame, y - 3.0), at(words, y + h + 8.0)]
 }
 
 fn section_card(

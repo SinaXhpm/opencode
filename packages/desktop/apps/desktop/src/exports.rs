@@ -40,7 +40,7 @@ pub(crate) use crate::session::{
         catalog as session_catalog, context_window, cost as session_cost, open as session_open,
         state as session_state, status as session_status, title_change, turn_diffs, viewed as session_viewed,
     },
-    pages as session_pages,
+    pages as session_pages, tab_settings,
     timeline::{
         agent_rows, auto_accept, diagram, find, fork, genui, message_nav, permission, question,
         rewind, subagents, todos, tool_open,

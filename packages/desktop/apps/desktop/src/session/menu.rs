@@ -144,6 +144,9 @@ pub(super) fn tab_menu_extra(s: &App, uid: &str) -> Vec<Line> {
         out = lead;
     }
     out.extend(snooze);
+    if s.tab(uid).is_some() {
+        out.push(crate::tab_settings::menu_line());
+    }
     out
 }
 
@@ -310,7 +313,7 @@ impl SessionMenuHost for App {
     }
 
     fn run_tab_menu_extra(&mut self, uid: &str, menu_id: &str, tx: &mut Tx) -> bool {
-        if crate::tabs::snooze::run_menu(self, uid, menu_id, tx) {
+        if crate::tabs::snooze::run_menu(self, uid, menu_id, tx) || crate::tab_settings::run_menu(self, uid, menu_id, tx) {
             return true;
         }
         if let Some(t) = self.tab(uid)

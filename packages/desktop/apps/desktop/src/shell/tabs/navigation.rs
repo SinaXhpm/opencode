@@ -126,20 +126,12 @@ impl App {
             }
             NavSurface::Tabs if tabs::pins::state(self).doc.items.is_empty() => {
                 let tabs_slice = &*self.tabs;
-                if tabs::sections::on(self) {
-                    let laid = tabs::sections::laid(self);
-                    laid.visible()
-                        .filter_map(|i| tabs_slice.get(i))
-                        .filter(|t| !tabs::strip_motion::closing(self, t))
-                        .map(Tab::uid_str)
-                        .try_for_each(&mut visit)
-                } else {
-                    tabs_slice
-                        .iter()
-                        .filter(|t| self.tab_in_strip(t) && !tabs::strip_motion::closing(self, t))
-                        .map(Tab::uid_str)
-                        .try_for_each(&mut visit)
-                }
+                let laid = tabs::sections::laid(self);
+                tabs::sections::reachable(self, &laid)
+                    .filter_map(|i| tabs_slice.get(i))
+                    .filter(|t| !tabs::strip_motion::closing(self, t))
+                    .map(Tab::uid_str)
+                    .try_for_each(&mut visit)
             }
             NavSurface::Tabs => {
                 self.nav_order().iter().map(String::as_str).try_for_each(&mut visit)
@@ -178,21 +170,12 @@ impl App {
             }
             NavSurface::Tabs if tabs::pins::state(self).doc.items.is_empty() => {
                 let tabs_slice = &*self.tabs;
-                if tabs::sections::on(self) {
-                    let laid = tabs::sections::laid(self);
-                    let iter = laid
-                        .visible()
-                        .filter_map(|i| tabs_slice.get(i))
-                        .filter(|t| !tabs::strip_motion::closing(self, t))
-                        .map(Tab::uid_str);
-                    adjacent_from(iter, current, offset, include)
-                } else {
-                    let iter = tabs_slice
-                        .iter()
-                        .filter(|t| self.tab_in_strip(t) && !tabs::strip_motion::closing(self, t))
-                        .map(Tab::uid_str);
-                    adjacent_from(iter, current, offset, include)
-                }
+                let laid = tabs::sections::laid(self);
+                let iter = tabs::sections::reachable(self, &laid)
+                    .filter_map(|i| tabs_slice.get(i))
+                    .filter(|t| !tabs::strip_motion::closing(self, t))
+                    .map(Tab::uid_str);
+                adjacent_from(iter, current, offset, include)
             }
             NavSurface::Tabs => {
                 let order = self.nav_order();

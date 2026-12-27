@@ -10,6 +10,7 @@ mod color;
 mod old_groups;
 mod ops;
 pub mod sessions;
+mod top;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -29,8 +30,9 @@ pub use ops::{
     reorder_section, restore_closed, run_undo, session_count, tab_drag, toggle, undo_at, ungroup,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use ops::{land, torn_out};
-pub(crate) use ops::{shown_items, viewport_bounds_from_items_y};
+pub(crate) use ops::torn_out;
+pub(crate) use ops::{land, shown_items, viewport_bounds_from_items_y};
+pub use top::{join, joined, reachable, shows, top};
 
 use crate::App;
 use crate::tabs::Tab;
@@ -144,6 +146,7 @@ impl Feature<App> for SidebarSectionsFeature {
                 )
                 .with_key(key),
         );
+        top::register(builder);
         builder.register_escape_layer(EscapeLayer::<App>::new(
             "escape.sidebar_sections_drag",
             crate::overlays::escape_band::CHROME,
@@ -472,10 +475,11 @@ pub(crate) fn order_groups(s: &mut App, shown: &[String]) {
 
 /// The tabs as listed, a folded section's hidden (⌘1–9 and ⇧-click run through these).
 pub fn visible_uids(s: &App) -> Option<Vec<String>> {
-    if !on(s) {
+    if !shows(s) {
         return None;
     }
-    Some(laid(s).visible().filter_map(|i| s.tabs.get(i).map(Tab::uid)).collect())
+    let listed = laid(s);
+    Some(reachable(s, &listed).filter_map(|i| s.tabs.get(i).map(Tab::uid)).collect())
 }
 
 /// Next visible tab UID when closing `uid` while sidebar sections are active, keeping collapsed
@@ -631,7 +635,7 @@ pub fn window_left(s: &mut App, tx: &mut Tx) {
 
 fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     let active = on(s);
-    let named = active || in_recent(s);
+    let named = shows(s) || in_recent(s);
     let mut changed = false;
     if !active {
         {
@@ -697,7 +701,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     }
     let surface_shown = |s: &App| {
         named
-            && (*s.sidebar_open || s.peek_state().open())
+            && (top(s) || *s.sidebar_open || s.peek_state().open())
             && !s.settings_open()
             && !s.window.is_settings()
             && !s.kernel.overlays.has_kind(OverlayKind::Dialog)

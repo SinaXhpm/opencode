@@ -172,16 +172,23 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     });
     let pinned_bar = super::sidebar::pinned_area::horizontal(s, p);
     let (visible_indices, sections) = crate::shell::navigation::tabs::horizontal_strip_indices(s);
+    let groups = super::tab_strip::groups::Bar::of(s);
     // Floor-quantize overflowing strip widths to 8 pt steps so the budget never exceeds the
     // real width (or crowds `+` / trailing controls) and most resize ticks stay relayout-only;
     // reject negative widths, and keep width 0 as `Some(0.0)` so tabs shrink instead of jumping to full width.
     // A divider takes its point and one more gap of the row.
-    let fits = full_strip_w(visible_indices.len()) + sections.breaks.len() as f32 * 7.0;
+    let fits = match &groups {
+        Some(bar) => full_strip_w(bar.tabs()) + bar.taken(),
+        None => full_strip_w(visible_indices.len()) + sections.breaks.len() as f32 * 7.0,
+    };
     let viewport = cx.layout_with(STRIP, move |r| {
         let w = r[2];
         (w.is_finite() && w >= 0.0 && w < fits).then(|| if w >= STRIP_BUCKET_PT { (w / STRIP_BUCKET_PT).floor() * STRIP_BUCKET_PT } else { 0.0 })
     }).flatten();
-    let strip = super::tab_strip::tab_strip_filtered(s, p, STRIP, TabOrientation::Horizontal, viewport, Some(new_button(p)), &visible_indices, sections);
+    let strip = match groups {
+        Some(bar) => super::tab_strip::groups::strip(s, p, STRIP, viewport, new_button(p), bar),
+        None => super::tab_strip::tab_strip_filtered(s, p, STRIP, TabOrientation::Horizontal, viewport, Some(new_button(p)), &visible_indices, sections),
+    };
     let bar = bar.leading(nav);
     let mut bar = match pinned_bar {
         Some(pins) => bar.leading(pins.no_window_drag()),

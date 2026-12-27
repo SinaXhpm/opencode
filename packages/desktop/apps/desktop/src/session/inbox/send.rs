@@ -401,6 +401,7 @@ impl App {
             comments: quotes,
             agent,
             model,
+            setup: crate::tab_settings::for_prompt(self),
         };
         // The person's prompt goes out from this window, so its session's browser is this
         // window's (`packages/gui-plugins/src/browser/model.ts` `ready`).

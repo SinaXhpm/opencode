@@ -39,6 +39,9 @@ pub struct Prompt {
     /// to first (`POST …/model`, which takes them together); None leaves them as they are. Also
     /// kept in `metadata.model`.
     pub model: Option<model::ModelRef>,
+    /// What the session it starts is set to before it's sent there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<crate::session_setup::SessionSetup>,
 }
 
 /// MIME type used by OpenCode for directory mentions and path-referenced folders
@@ -360,7 +363,7 @@ fn write_comment(comment: &crate::quote::PromptComment, out: &mut Vec<u8>) -> se
 
 fn write_prompt_body(prompt: &Prompt, out: &mut Vec<u8>) -> serde_json::Result<()> {
     // Destructure exhaustively so adding a field to `Prompt` updates this serializer.
-    let Prompt { id, text, files, delivery, agents, skills, display_text, attachments, command: _, comments, agent, model } = prompt;
+    let Prompt { id, text, files, delivery, agents, skills, display_text, attachments, command: _, comments, agent, model, setup: _ } = prompt;
     let text = text.as_str();
     write_field(out, b"{\"text\":", text)?;
     if !files.is_empty() { write_seq(out, b",\"files\":[", files, write_file_input)?; }

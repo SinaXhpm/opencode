@@ -90,38 +90,50 @@ fn single(s: &mut App, uid: &str, at: PopupAnchor, tx: &mut Tx) {
     });
 }
 
-/// Add to section ▸ in side tab `uid`'s own menu (`SessionMenuHost::tab_menu_extra`): a new
-/// section, every section (its own checked), and out of its own.
+/// The groups in tab `uid`'s own menu, down the side or across the top
+/// (`SessionMenuHost::tab_menu_extra`): a new one, Add to group ▸ once there's another, and out
+/// of its own.
 pub(crate) fn tab_menu_lines(s: &App, uid: &str) -> Vec<Line> {
-    if !sec::on(s) || s.tab(uid).is_none() {
+    if !sec::shows(s) || s.tab(uid).is_none() {
         return Vec::new();
     }
-    vec![Line::Sub { id: "sec:add".into(), title: t!("rune.sections.addTo").into(), enabled: true, menu: add_to(s, uid, group_keys()) }]
+    let doc = &sec::state(s).doc;
+    let own = doc.section_of(uid).map(|x| x.id.as_str());
+    // The keys group the selection, which only side tabs have.
+    let keys = if sec::on(s) { group_keys() } else { Vec::new() };
+    let mut lines = vec![Line::Extra(Item::new("sec:new", t!("rune.sections.new")).keycaps(keys))];
+    if doc.sections.iter().any(|x| Some(x.id.as_str()) != own) {
+        let menu = every(Menu::new(t!("rune.sections.addTo")).min_width(164.0), doc, own);
+        lines.push(Line::Sub { id: "sec:add".into(), title: t!("rune.sections.addTo").into(), enabled: true, menu });
+    }
+    if own.is_some() {
+        lines.push(Line::Extra(Item::new("sec:out", t!("rune.sections.removeFrom"))));
+    }
+    lines
 }
 
-/// Add to section ▸ for `uid`: a new section (`keys` beside it), every section (its own
-/// checked), and out of its own.
-fn add_to(s: &App, uid: &str, keys: Vec<String>) -> Menu {
+/// Every section after what's in `menu`, `own` checked.
+fn every(menu: Menu, doc: &sec::Doc, own: Option<&str>) -> Menu {
+    doc.sections.iter().fold(menu, |m, x| {
+        m.item(color::swatch(Item::new(format!("sec:in:{}", x.id), x.name.clone()), x.color).checked(own == Some(x.id.as_str())))
+    })
+}
+
+/// Add to section ▸ in a Recent sidebar row's menu, for session `uid` (open as a tab or not): a
+/// new section, every section (its own checked), and out of its own.
+pub(crate) fn session_add_to(s: &App, uid: &str) -> Menu {
     let doc = &sec::state(s).doc;
     let own = doc.section_of(uid).map(|x| x.id.as_str());
     let mut sub = Menu::new(t!("rune.sections.addTo"))
         .min_width(164.0)
-        .item(Item::new("sec:new", t!("rune.sections.new")).icon(&ic::PLUS).keycaps(keys));
+        .item(Item::new("sec:new", t!("rune.sections.new")).icon(&ic::PLUS));
     if !doc.sections.is_empty() {
-        sub = sub.separator();
-        for x in &doc.sections {
-            sub = sub.item(color::swatch(Item::new(format!("sec:in:{}", x.id), x.name.clone()), x.color).checked(own == Some(x.id.as_str())));
-        }
+        sub = every(sub.separator(), doc, own);
     }
     if own.is_some() {
         sub = sub.separator().item(Item::new("sec:out", t!("rune.sections.removeFrom")));
     }
     sub
-}
-
-/// Add to section ▸ in a Recent sidebar row's menu, for session `uid` (open as a tab or not).
-pub(crate) fn session_add_to(s: &App, uid: &str) -> Menu {
-    add_to(s, uid, Vec::new())
 }
 
 /// Runs an item [`session_add_to`] added; `false` for another id.
@@ -206,6 +218,11 @@ pub(super) fn recent_header(s: &mut App, id: &str, collapsed: bool, at: PopupAnc
             None => {}
         }
     });
+}
+
+/// A right-click on group `id`'s label in the top tab bar.
+pub(crate) fn group_menu(s: &mut App, id: &str, press: PointerPress, tx: &mut Tx) {
+    header(s, id, press.into(), tx);
 }
 
 /// A right-click on section `id`'s header.

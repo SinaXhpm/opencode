@@ -582,6 +582,7 @@ impl Server {
     /// `POST /prompt` (used by the fail-open `<= 1 s` new-session browser-attach gate).
     pub async fn start_as(&self, id: &str, directory: &str, prompt: &Prompt, after_create: impl FnOnce(&SessionInfo)) -> Result<SessionInfo, WireError> {
         let info = self.create_session_as(id, directory, prompt.agent.as_deref(), prompt.model.as_ref()).await?;
+        self.set_up_session(id, prompt.setup.as_ref()).await?;
         // The create already chose the agent and model, so no switches before the prompt.
         after_create(&info);
         self.admit_first_prompt_boxed(id, directory, prompt).await.map(|()| info)

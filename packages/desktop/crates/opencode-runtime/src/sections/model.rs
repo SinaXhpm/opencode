@@ -277,6 +277,8 @@ pub enum Drop {
     BeforeSection(String),
     /// In no section, at the end.
     End,
+    /// On a tab in no section: a new one of the two.
+    Onto(String),
 }
 
 /// One thing at the list's top level: a tab in no section (`Tab::uid`), or a section.
@@ -356,10 +358,10 @@ pub fn land(items: &mut Vec<Item>, uids: &[String], drop: &Drop) {
     let carried = |it: &Item| matches!(it, Item::Tab(u) if carried_set.contains(u.as_str()));
     // A place among what stays: the carried bare tabs before it no longer count.
     let top = |items: &[Item], i: usize| At::Top(i - items[..i].iter().filter(|it| carried(it)).count());
-    let after = usize::from(matches!(drop, Drop::After(_)));
+    let after = usize::from(matches!(drop, Drop::After(_) | Drop::Onto(_)));
     let at = match drop {
         Drop::Into { id, prepend } => items.iter().any(|it| it.is_section(id)).then(|| At::In(id.clone(), if *prepend { 0 } else { usize::MAX })),
-        Drop::Before(u) | Drop::After(u) => items.iter().enumerate().find_map(|(i, it)| match it {
+        Drop::Before(u) | Drop::After(u) | Drop::Onto(u) => items.iter().enumerate().find_map(|(i, it)| match it {
             Item::Tab(t) if t == u => Some(top(items, i + after)),
             Item::Section(s) => s.members.iter().position(|m| m == u).map(|k| {
                 let k = k + after;

@@ -11,6 +11,8 @@
 //!   first and last row, and letting go past them lands there.
 //! - Vertical press + 4 pt travel on a Whisper header lifts and carries the entire section
 //!   (header + member rows together) in the same overlay layer with the same rubber-band bounds.
+//! - Carried onto a tab in no section, past its middle and short of its far side, the tabs stay put:
+//!   letting go there makes a group of them (`Drop::Onto`; not under Group by Project).
 //! - Hysteresis stabilizes every boundary against pointer tremor; `Escape`, window blur or pointer
 //!   cancel springs everything back cleanly; trailing clicks are swallowed only when released over
 //!   the pressed element itself.
@@ -360,13 +362,20 @@ fn update_tab_drag(spec: TabDragSpec, raw_dy: f32, viewport: Option<[f32; 2]>, r
     // Measure from the carried pill's vertical centre with a gentle leading-edge advance so a
     // 1-slot drag (`±31 pt`) swaps cleanly regardless of where inside the 28 pt row the press landed.
     let pointer_y = (base_y + hit_dy + hit_dy.clamp(-8.0, 8.0)).clamp(reach[0], reach[1]);
-    let next_raw = zone_at(&before, end, &uids, pointer_y);
+    let zone = |y: f32| {
+        let onto = if grouping.groups.is_empty() { onto_at(&before, &uids, y, hit_dy) } else { None };
+        onto.or_else(|| zone_at(&before, end, &uids, y))
+    };
+    let next_raw = zone(pointer_y);
     let raw_zone = match prev_raw {
-        p if p != next_raw && (zone_at(&before, end, &uids, pointer_y - HYST) == p || zone_at(&before, end, &uids, pointer_y + HYST) == p) => p,
+        p if p != next_raw && (zone(pointer_y - HYST) == p || zone(pointer_y + HYST) == p) => p,
         _ => next_raw,
     };
     let mut after_items = items.clone();
     let drop = raw_zone.clone().filter(|d| fits_group(&items, &uids, d, &grouping)).filter(|d| {
+        if matches!(d, Drop::Onto(_)) {
+            return true;
+        }
         model::land(&mut after_items, &uids, d);
         model::regroup(&mut after_items, &grouping);
         after_items != items
@@ -425,6 +434,18 @@ fn section_slot(layout: &Layout, style: SectionStyle, from: usize, own: [f32; 2]
     } else {
         from
     }
+}
+
+/// The tab in no section that `carried`, moved by `dy`, covers at `y`: the half of it farther along.
+fn onto_at(layout: &Layout, carried: &[String], y: f32, dy: f32) -> Option<Drop> {
+    layout.blocks.iter().find_map(|b| match b {
+        BlockPos::Tab(r) if !carried.contains(&r.uid) => {
+            let mid = (r.pill[0] + r.pill[1]) * 0.5;
+            let half = if dy > 0.0 { mid..r.pill[1] } else { r.pill[0]..mid };
+            half.contains(&y).then(|| Drop::Onto(r.uid.clone()))
+        }
+        _ => None,
+    })
 }
 
 fn row_drop(r: &RowPos, y: f32) -> Drop {

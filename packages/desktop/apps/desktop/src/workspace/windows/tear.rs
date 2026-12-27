@@ -50,6 +50,7 @@ mod native {
         self, Drop as SectionDrop,
         drag::{self as section_drag, DragState as SectionDragState},
     };
+    use crate::view::tab_strip::groups::{self, Incoming};
 
     /// AppKit `NSWindowCollectionBehavior` mask for a floating torn-tab preview so it stays on the
     /// active Space (including over a full-screen Space) without tiling or spawning a new Space:
@@ -533,8 +534,9 @@ mod native {
             // another window never turns a shell command into an AI prompt (and vice versa).
             self.kernel.slots.get_mut(&crate::add_menu::ADD_MENU).park(tab.id.clone(), mode);
             let slot = self.gestures.tab_drag.incoming_slot();
+            let grouped = groups::incoming(self);
             self.gestures.tab_drag.set_incoming(None);
-            let in_sections = self.uses_section_strip();
+            let in_sections = self.uses_section_strip() || grouped.is_some();
             let is_pinned = crate::tabs::pins::holds(self, &tab);
             let uid = tab.uid_str();
             if !self.tabs.iter().any(|t| t.uid_eq(uid)) {
@@ -576,6 +578,11 @@ mod native {
                 && self.tabs.iter().any(|t| t.uid_eq(uid))
             {
                 sections::land(self, &[uid.to_owned()], &drop);
+            }
+            match grouped.filter(|_| !is_pinned) {
+                Some(Incoming::At(drop)) => sections::land(self, &[uid.to_owned()], &drop),
+                Some(Incoming::Onto(target)) => sections::join(self, &[uid.to_owned()], &target, tx),
+                None => {}
             }
             self.select_tab(uid, tx);
             if already_shown {

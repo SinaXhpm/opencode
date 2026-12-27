@@ -65,12 +65,12 @@ pub fn naming_step(s: &mut App, event: naming::Event<'_>, tx: &mut Tx) {
 }
 
 /// The name the titles of `uids` plainly share, if any.
-fn shared_name(s: &App, uids: &[String]) -> Option<String> {
+pub(super) fn shared_name(s: &App, uids: &[String]) -> Option<String> {
     let titles: Vec<String> = uids.iter().filter_map(|u| s.tab(u)).map(|t| crate::view::tab_strip::face(s, t).title.clone()).collect();
     naming::suggest(&titles.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
-fn capture_snapshot(s: &App, created: bool, toast: Option<u64>) -> UndoSnapshot<Doc> {
+pub(super) fn capture_snapshot(s: &App, created: bool, toast: Option<u64>) -> UndoSnapshot<Doc> {
     UndoSnapshot {
         doc: state(s).doc.clone(),
         order: s.tabs.iter().map(Tab::uid).collect(),
@@ -136,7 +136,7 @@ fn full_tab_order(s: &App, unpinned_order: Vec<String>) -> Vec<String> {
 /// The list's top level changed by `f` over all open unpinned tabs (preserving `coming` and
 /// hidden-server tabs), then saved: the sections, and the tabs in canonical order (keeping pinned
 /// tabs ahead in their relative order).
-fn rearrange(s: &mut App, f: impl FnOnce(&mut Vec<Item>)) {
+pub(super) fn rearrange(s: &mut App, f: impl FnOnce(&mut Vec<Item>)) {
     rearrange_dropping(s, None, f);
 }
 
@@ -247,7 +247,7 @@ fn apply_drag_step(s: &mut App, event: drag::Event, was_active: bool, d: &Drag, 
         }
         drag::Effect::Commit { uids, drop } => {
             tx.animated();
-            land(s, &uids, &drop);
+            super::top::dropped(s, &uids, &drop, tx);
         }
         drag::Effect::Reorder { id, to } => {
             tx.animated();
@@ -459,7 +459,7 @@ fn resolve_undo_target(s: &App, snap: &UndoSnapshot<Doc>) -> Option<(Doc, Vec<St
 
 /// Clock timestamp of the newest non-noop undoable (or redoable) section edit while active.
 pub fn undo_at(s: &App, redo: bool) -> Option<f64> {
-    if !super::on(s) {
+    if !super::shows(s) {
         return None;
     }
     state(s)
@@ -473,7 +473,7 @@ pub fn undo_at(s: &App, redo: bool) -> Option<f64> {
 
 /// Runs ⌘Z (`redo = false`) or ⇧⌘Z (`redo = true`) on the sidebar section undo stack.
 pub fn run_undo(s: &mut App, redo: bool, tx: &mut Tx) -> bool {
-    if !super::on(s) {
+    if !super::shows(s) {
         return false;
     }
     let current = capture_snapshot(s, false, None);
@@ -514,7 +514,7 @@ pub fn run_undo(s: &mut App, redo: bool, tx: &mut Tx) -> bool {
 
 /// Captures tab `uid`'s section membership immediately before closing it while sections are active.
 pub fn closed_membership(s: &App, uid: &str) -> Option<ClosedGroup> {
-    if !super::on(s) || s.tab(uid).is_some_and(|t| crate::tabs::pins::holds(s, t)) {
+    if !super::shows(s) || s.tab(uid).is_some_and(|t| crate::tabs::pins::holds(s, t)) {
         return None;
     }
     let sec = state(s).doc.section_of(uid)?;
@@ -535,7 +535,7 @@ pub fn on_tab_closed(s: &mut App, tab: &Tab) {
 /// Computes where a reopened section member should be inserted in `s.tabs` so an existing section
 /// stays at its current position instead of jumping back to a stale `fallback_index`.
 pub fn reopen_tab_index(s: &App, section_id: &str, member_index: usize, fallback_index: usize) -> usize {
-    if !super::on(s) {
+    if !super::shows(s) {
         return fallback_index.min(s.tabs.len());
     }
     let Some(sec) = state(s).doc.get(section_id) else {
@@ -557,7 +557,7 @@ pub fn reopen_tab_index(s: &App, section_id: &str, member_index: usize, fallback
 /// Restores reopened tab `uid` back into its original sidebar section (or recreates a 1-tab
 /// section that dissolved when its last tab closed), persisting both `sidebar.sections` and tabs.
 pub fn restore_closed(s: &mut App, uid: &str, group: &ClosedGroup, activate: bool) {
-    if !super::on(s) {
+    if !super::shows(s) {
         return;
     }
     state_mut(s).history.clear_redo();

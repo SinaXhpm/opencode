@@ -287,7 +287,7 @@ async fn handle_write(w: Write, server: Server, inbox_tx: Sender<Incoming>, wake
                 server.send_prepared(&session, &prompt, request).await.map(|_| ())
             }
         }
-        Write::Start { directory, prompt } => match server.create_session(&directory).await {
+        Write::Start { directory, prompt } => match server.create_session_for(&directory, &prompt).await {
             Err(e) => Err(e),
             Ok(mut info) => {
                 wait_after_create(&inbox_tx, &wake, &info);
