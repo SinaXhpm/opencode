@@ -136,9 +136,33 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           $payload = Join-Path $out "OpenCode-Rune-$env:OPENCODE_RUNE_VERSION-windows-x64.tar.zst"
           $entries = @(Get-ChildItem -LiteralPath $stage | Sort-Object Name | ForEach-Object Name)
-          & "$env:SystemRoot\System32\tar.exe" --format paxr --zstd --options 'zstd:compression-level=22,zstd:threads=1' -cf $payload -C $stage -- @entries
+          # The setup refuses a window over 8 MiB, which is what levels above 19 use.
+          & "$env:SystemRoot\System32\tar.exe" --format paxr --zstd --options 'zstd:compression-level=19,zstd:threads=0' -cf $payload -C $stage -- @entries
           if ($LASTEXITCODE -ne 0) { throw "packing $payload failed" }
           apps/installer/scripts/package.ps1 -Out $out -Arch x64 -Profile $env:RUST_PROFILE -Payload $payload
+
+      - name: Install with the setup and check every file
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = (Resolve-Path (Join-Path $env:RUNNER_TEMP 'stage/stage')).Path
+          $to = Join-Path $env:RUNNER_TEMP 'installed app'
+          $log = Join-Path $env:RUNNER_TEMP 'setup.log'
+          $setup = @(Get-Item (Join-Path $env:RUNNER_TEMP 'out/*-setup.exe'))
+          if ($setup.Count -ne 1) { throw "expected one setup, found $($setup.Count)" }
+          $run = Start-Process $setup[0].FullName -ArgumentList "--silent --dir `"$to`" --log `"$log`"" -PassThru
+          $null = $run.Handle # keeps the exit code readable
+          if (-not $run.WaitForExit(300000)) { $run.Kill(); Get-Content $log; throw 'the setup did not finish in 5 minutes' }
+          Get-Content $log
+          if ($run.ExitCode -ne 0) { throw "the setup failed with exit code $($run.ExitCode)" }
+          $files = @(Get-ChildItem -LiteralPath $stage -Recurse -File)
+          foreach ($file in $files) {
+            $copy = Join-Path $to $file.FullName.Substring($stage.Length + 1)
+            if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $copy).Hash) { throw "$copy differs from the build" }
+          }
+          $version = & (Join-Path $to 'opencode-cli.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'the installed CLI does not start' }
+          "installed $($files.Count) files, CLI $version"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
