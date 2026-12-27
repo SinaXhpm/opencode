@@ -45,15 +45,17 @@ const layer = Layer.effectDiscard(
       groupID: string,
     ) {
       const chat = yield* api.chat(groupID)
+      const forum = chat.is_forum === true
       // A private chat with the bot works like a group without topics.
-      if (chat.type === "private") return { title: chat.first_name ?? groupID, topics: false, limited: false }
+      if (chat.type === "private") return { title: chat.first_name ?? groupID, forum, topics: false, limited: false }
       if (chat.type === "channel")
         return yield* new TelegramApi.ApiError({ code: 400, message: "This is the ID of a channel. Use a group." })
       const member = yield* api.member(groupID, bot.id)
       const admin = member.status === "administrator"
       return {
         title: chat.title ?? groupID,
-        topics: chat.is_forum === true && admin && member.can_manage_topics === true,
+        forum,
+        topics: forum && admin && member.can_manage_topics === true,
         limited: !admin && !bot.can_read_all_group_messages,
       }
     })
@@ -104,6 +106,15 @@ const layer = Layer.effectDiscard(
         return yield* group ? group.handle(update) : Effect.void
       })
 
+      // Telegram doesn't tell a bot that someone turned topics on or off, but the next message shows it. One sent
+      // before that shows how the group was then, so the group itself has the last word.
+      const switchedTopics = Effect.fnUntraced(function* (message: TelegramApi.Message | undefined) {
+        if (!message || !joined || String(message.chat.id) !== input.groupID) return false
+        if ((message.chat.is_forum === true) === joined.forum) return false
+        const now = yield* api.chat(input.groupID)
+        return (now.is_forum === true) !== joined.forum
+      })
+
       const poll = Effect.gen(function* () {
         const key = `telegram:offset:${bot.id}`
         // A bot connected for the first time may have a day of messages waiting that weren't meant for OpenCode.
@@ -119,6 +130,9 @@ const layer = Layer.effectDiscard(
           )
           yield* settings.report(connected)
           for (const item of updates) {
+            // Left unread, so the new connection answers it in the right topic.
+            if (yield* switchedTopics(item.update.message).pipe(Effect.orElseSucceed(() => false)))
+              return yield* settings.changed.open
             yield* TelegramGroup.contain(handle(item.update)).pipe(
               // One stuck request, such as a prompt to a machine that is away, must not hold up /stop for good.
               Effect.timeoutOrElse({

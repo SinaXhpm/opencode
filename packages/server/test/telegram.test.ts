@@ -586,3 +586,31 @@ it.live(
     }),
   turns,
 )
+
+it.live(
+  "moves to topics when they are turned on while the bot is connected",
+  () =>
+    Effect.gen(function* () {
+      const telegram = makeTelegram({ id: -1001 })
+      const server = yield* start(telegram, (messages) => `You said ${messages.at(-1)?.content}`)
+      const existing = yield* server.chat("Tidy the docs")
+      yield* server.connect()
+      yield* Effect.promise(() => server.client.session.prompt({ sessionID: existing.id, text: "all in one" }))
+      expect((yield* telegram.seen("You said all in one")).thread).toBeUndefined()
+
+      // Telegram says nothing about the switch itself; the message that shows it already gets its own topic.
+      telegram.chat.is_forum = true
+      const made = 5000
+      telegram.topics.set(made, "Made here")
+      telegram.say("write a poem", { topic: made })
+      expect((yield* telegram.seen("You said write a poem")).thread).toBe(made)
+      yield* Effect.promise(() => server.client.session.prompt({ sessionID: existing.id, text: "now apart" }))
+      const apart = yield* telegram.seen("You said now apart")
+      expect(telegram.topics.get(apart.thread!)).toBe("Tidy the docs")
+
+      // A message from before the switch doesn't undo it, and is still answered.
+      telegram.say("from before", { topic: made, chat: { ...telegram.chat, is_forum: false } })
+      expect((yield* telegram.seen("You said from before")).thread).toBe(made)
+    }),
+  turns,
+)

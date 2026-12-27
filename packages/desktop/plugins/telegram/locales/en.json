@@ -19,6 +19,7 @@
   "status.bot": "@{{bot}} is connected. Add it to a group and send /id there to get the group ID.",
   "status.connected": "@{{bot}} is connected to {{group}}. Send /help there to see what it can do.",
   "status.topics": "@{{bot}} is connected to {{group}}, where each chat has its own topic. Send /help there to see what it can do.",
+  "status.topicsOff": "To give each chat its own topic, turn on Topics in the group's settings and make the bot an admin that can manage topics.",
   "status.limited": "Telegram shows the bot only commands and replies to it. Make it an admin of the group so it sees every message.",
   "status.standby": "Another OpenCode server on this computer is connected to the bot. This one takes over when that one stops.",
   "error.unsupported": "This server doesn't have Telegram remote control yet. Update OpenCode on it.",

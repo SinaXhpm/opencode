@@ -446,7 +446,7 @@ export const make = Effect.fn("TelegramGroup.make")(function* (link: Link) {
     "Write a message to prompt the agent, with a photo or file if you like. Its answers, questions and permission requests arrive here.",
     link.topics
       ? "Each chat has its own topic. Make a topic yourself, or write in General, to start a new chat."
-      : "Messages go to the chat you used last. Reply to a message to answer in that chat.",
+      : "Messages go to the chat you used last. Reply to a message to answer in that chat. To give each chat its own topic, use a group with Topics turned on and make the bot an admin that can manage topics.",
     "",
     ...commands.map((item) => `/${item.command} · ${item.description}`),
     "Other OpenCode commands, such as /init, run in the chat you are in.",

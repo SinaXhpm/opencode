@@ -214,6 +214,9 @@ module.exports = plugin.defineWindow((ctx) => {
         if (status.limited) {
             lines.push(ui.text(I18n.T("status.limited"), { ...NOTE, color: "status-warning" }));
         }
+        if (!status.topics) {
+            lines.push(ui.text(I18n.T("status.topicsOff"), NOTE));
+        }
         return lines;
     }
 
