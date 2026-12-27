@@ -219,7 +219,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
     external: ["node-gyp"],
     format: "esm",
     minify: true,
-    bytecode: true,
+    bytecode: process.env.OPENCODE_BYTECODE !== "0",
     sourcemap: Script.channel === "dev" || Script.channel === "local" ? "inline" : "none",
     splitting: true,
     compile: {

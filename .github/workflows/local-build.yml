@@ -34,6 +34,7 @@ env:
   OPENCODE_RUNE_VERSION: ${{ inputs.version || format('2.6.7-fork.{0}', github.run_number) }}
   OPENCODE_RUNE_BUILD_CHANNEL: ${{ inputs.channel || 'stable' }}
   OPENCODE_DISABLE_AUTOUPDATE: "1" # compiled in: an official update would replace this build
+  RUST_PROFILE: release-thin
 
 jobs:
   # Cross-compiles the Windows CLI on Linux, the way the release workflow's build-cli job does.
@@ -55,6 +56,9 @@ jobs:
         env:
           OPENCODE_TARGET: windows-x64-baseline
           BUN_COMPILE_RELEASE: bun-v1.4.4
+          # Without the precompiled copy of its code the CLI is 61 MB smaller and starts about a second
+          # slower. Set to 1 to have the faster, bigger one.
+          OPENCODE_BYTECODE: "0"
           GH_TOKEN: ${{ github.token }} # read-only; raises the rate limit for Bun release downloads
         run: bun run build --skip-web-ui
 
@@ -93,6 +97,24 @@ jobs:
         shell: bash
         run: apps/desktop/scripts/set-crate-version.sh "$PWD" "$OPENCODE_RUNE_VERSION"
 
+      # Most of the app is screens and services that run now and then, so they are built for size. What
+      # lays out, draws and streams every frame, and codecs, crypto and storage, stay built for speed.
+      - name: Build for size outside the hot code
+        shell: pwsh
+        run: |
+          $fast = -split @'
+            rune rune-alloc rune-codecs rune-core rune-cpu-boot rune-deflate rune-edit rune-el rune-font rune-gpu
+            rune-highlights rune-host rune-image rune-jpeg rune-json rune-justify rune-kit-core rune-layout rune-markdown
+            rune-motion rune-paint rune-patch rune-present rune-psychoscript rune-render-core rune-render-fx rune-runtime
+            rune-runtime-paint rune-sha rune-shape rune-svg rune-text rune-text-raster rune-unicode rune-vector rune-webp
+            rune-zstd opencode-code-view opencode-kernel opencode-kit opencode-plugin-runtime opencode-search opencode-ui
+            project-icon rune-parts session-view terminal aes aes-gcm argon2 blake2 bytecount foldhash ghash hashbrown
+            httparse jpeg-encoder libsqlite3-sys memchr polyval psychoscript ring rusqlite rustc-hash rustls serde_json
+            sha1 smallvec snap tungstenite twox-hash unicode-segmentation zstd zstd-safe zstd-sys
+          '@
+          $config = @("[profile.$env:RUST_PROFILE]", 'opt-level = "s"') + ($fast | ForEach-Object { "[profile.$env:RUST_PROFILE.package.$_]", 'opt-level = 3' })
+          Add-Content -Encoding ascii -Path (Join-Path $env:USERPROFILE '.cargo/config.toml') -Value $config
+
       # -NoPgo keeps the shipped thin loader + DLL layout while skipping the profile-guided
       # optimisation that a personal build has no trained profile for.
       - name: Build and stage the app
@@ -100,7 +122,7 @@ jobs:
         shell: pwsh
         env:
           OPENCODE_RUNE_BUNDLE_CLI: "0" # this run's CLI goes in below, instead of a published one
-        run: apps/installer/scripts/package.ps1 -Out "$env:RUNNER_TEMP/stage" -Arch x64 -Profile release-thin -NoPgo -StageOnly
+        run: apps/installer/scripts/package.ps1 -Out "$env:RUNNER_TEMP/stage" -Arch x64 -Profile $env:RUST_PROFILE -NoPgo -StageOnly
 
       - name: Bundle this run's CLI and build the setup
         working-directory: packages/desktop
@@ -114,9 +136,9 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           $payload = Join-Path $out "OpenCode-Rune-$env:OPENCODE_RUNE_VERSION-windows-x64.tar.zst"
           $entries = @(Get-ChildItem -LiteralPath $stage | Sort-Object Name | ForEach-Object Name)
-          & "$env:SystemRoot\System32\tar.exe" --format paxr --zstd --options 'zstd:compression-level=19,zstd:threads=0' -cf $payload -C $stage -- @entries
+          & "$env:SystemRoot\System32\tar.exe" --format paxr --zstd --options 'zstd:compression-level=22,zstd:threads=1' -cf $payload -C $stage -- @entries
           if ($LASTEXITCODE -ne 0) { throw "packing $payload failed" }
-          apps/installer/scripts/package.ps1 -Out $out -Arch x64 -Profile release-thin -Payload $payload
+          apps/installer/scripts/package.ps1 -Out $out -Arch x64 -Profile $env:RUST_PROFILE -Payload $payload
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
