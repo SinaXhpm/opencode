@@ -140,6 +140,16 @@ import type {
   ProviderGetOutput,
   ExperimentalProviderCustomCreateInput,
   ExperimentalProviderCustomCreateOutput,
+  ExperimentalProviderCustomListInput,
+  ExperimentalProviderCustomListOutput,
+  ExperimentalProviderCustomUpdateInput,
+  ExperimentalProviderCustomUpdateOutput,
+  ExperimentalProviderCustomRemoveInput,
+  ExperimentalProviderCustomRemoveOutput,
+  ExperimentalProviderProxyListInput,
+  ExperimentalProviderProxyListOutput,
+  ExperimentalProviderProxyUpdateInput,
+  ExperimentalProviderProxyUpdateOutput,
   IntegrationListInput,
   IntegrationListOutput,
   IntegrationGetInput,
@@ -1490,6 +1500,78 @@ export function make(options: ClientOptions) {
                 },
                 successStatus: 204,
                 declaredStatuses: [400, 401, 404, 409],
+                empty: true,
+              },
+              requestOptions,
+            ),
+          list: (input?: ExperimentalProviderCustomListInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalProviderCustomListOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/provider/custom`,
+                query: { location: input?.["location"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          update: (input: ExperimentalProviderCustomUpdateInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalProviderCustomUpdateOutput>(
+              {
+                method: "PUT",
+                path: `/api/experimental/provider/custom/${encodeURIComponent(input.providerID)}`,
+                query: { location: input["location"] },
+                body: {
+                  name: input["name"],
+                  package: input["package"],
+                  baseURL: input["baseURL"],
+                  apiKey: input["apiKey"],
+                  headers: input["headers"],
+                  discovery: input["discovery"],
+                  models: input["models"],
+                },
+                successStatus: 204,
+                declaredStatuses: [400, 401, 404],
+                empty: true,
+              },
+              requestOptions,
+            ),
+          remove: (input: ExperimentalProviderCustomRemoveInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalProviderCustomRemoveOutput>(
+              {
+                method: "DELETE",
+                path: `/api/experimental/provider/custom/${encodeURIComponent(input.providerID)}`,
+                query: { location: input["location"] },
+                successStatus: 204,
+                declaredStatuses: [400, 401, 404],
+                empty: true,
+              },
+              requestOptions,
+            ),
+        },
+        proxy: {
+          list: (input?: ExperimentalProviderProxyListInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalProviderProxyListOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/provider/proxy`,
+                query: { location: input?.["location"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          update: (input: ExperimentalProviderProxyUpdateInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalProviderProxyUpdateOutput>(
+              {
+                method: "PUT",
+                path: `/api/experimental/provider/proxy/${encodeURIComponent(input.providerID)}`,
+                query: { location: input["location"] },
+                body: { proxy: input["proxy"] },
+                successStatus: 204,
+                declaredStatuses: [400, 401, 404],
                 empty: true,
               },
               requestOptions,

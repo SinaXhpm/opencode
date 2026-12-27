@@ -978,6 +978,76 @@ pub fn experimental_provider_custom_create(input: &ExperimentalProviderCustomCre
     call
 }
 
+/// `GET /api/experimental/provider/custom` (`custom.list`)
+pub fn experimental_provider_custom_list(
+    input: &ExperimentalProviderCustomListInput,
+) -> Call<ExperimentalProviderCustomListOutput> {
+    let mut call = Call::new("GET", "/api/experimental/provider/custom".to_owned(), Reply::Data, 200, &[400, 401, 404]);
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    call
+}
+
+/// `PUT /api/experimental/provider/custom/:providerID` (`custom.update`)
+pub fn experimental_provider_custom_update(input: &ExperimentalProviderCustomUpdateInput) -> Call<()> {
+    let mut call = Call::new("PUT", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!("/api/experimental/provider/custom/{}", call.param(&input.provider_id));
+    call.object();
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    call.field("name", &input.name);
+    call.field("package", &input.package);
+    call.field("baseURL", &input.base_url);
+    if let Some(value) = &input.api_key {
+        call.field("apiKey", value);
+    }
+    if let Some(value) = &input.headers {
+        call.field("headers", value);
+    }
+    if let Some(value) = &input.discovery {
+        call.field("discovery", value);
+    }
+    if let Some(value) = &input.models {
+        call.field("models", value);
+    }
+    call
+}
+
+/// `DELETE /api/experimental/provider/custom/:providerID` (`custom.remove`)
+pub fn experimental_provider_custom_remove(input: &ExperimentalProviderCustomRemoveInput) -> Call<()> {
+    let mut call = Call::new("DELETE", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!("/api/experimental/provider/custom/{}", call.param(&input.provider_id));
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    call
+}
+
+/// `GET /api/experimental/provider/proxy` (`proxy.list`)
+pub fn experimental_provider_proxy_list(
+    input: &ExperimentalProviderProxyListInput,
+) -> Call<ExperimentalProviderProxyListOutput> {
+    let mut call = Call::new("GET", "/api/experimental/provider/proxy".to_owned(), Reply::Data, 200, &[400, 401, 404]);
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    call
+}
+
+/// `PUT /api/experimental/provider/proxy/:providerID` (`proxy.update`)
+pub fn experimental_provider_proxy_update(input: &ExperimentalProviderProxyUpdateInput) -> Call<()> {
+    let mut call = Call::new("PUT", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!("/api/experimental/provider/proxy/{}", call.param(&input.provider_id));
+    call.object();
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    call.field("proxy", &input.proxy);
+    call
+}
+
 /// `GET /api/integration` (`list`)
 pub fn integration_list(input: &IntegrationListInput) -> Call<IntegrationListOutput> {
     let mut call = Call::new("GET", "/api/integration".to_owned(), Reply::Json, 200, &[400, 401, 404]);
@@ -3137,6 +3207,47 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 headers: field(input, "headers")?,
                 discovery: field(input, "discovery")?,
                 models: field(input, "models")?,
+            })
+            .cast())
+        })()),
+        "experimental.provider.custom.list" => Some((|| {
+            Ok(experimental_provider_custom_list(&ExperimentalProviderCustomListInput {
+                location: field(input, "location")?,
+            })
+            .cast())
+        })()),
+        "experimental.provider.custom.update" => Some((|| {
+            Ok(experimental_provider_custom_update(&ExperimentalProviderCustomUpdateInput {
+                provider_id: field(input, "providerID")?,
+                location: field(input, "location")?,
+                name: field(input, "name")?,
+                package: field(input, "package")?,
+                base_url: field(input, "baseURL")?,
+                api_key: field(input, "apiKey")?,
+                headers: field(input, "headers")?,
+                discovery: field(input, "discovery")?,
+                models: field(input, "models")?,
+            })
+            .cast())
+        })()),
+        "experimental.provider.custom.remove" => Some((|| {
+            Ok(experimental_provider_custom_remove(&ExperimentalProviderCustomRemoveInput {
+                provider_id: field(input, "providerID")?,
+                location: field(input, "location")?,
+            })
+            .cast())
+        })()),
+        "experimental.provider.proxy.list" => Some((|| {
+            Ok(experimental_provider_proxy_list(&ExperimentalProviderProxyListInput {
+                location: field(input, "location")?,
+            })
+            .cast())
+        })()),
+        "experimental.provider.proxy.update" => Some((|| {
+            Ok(experimental_provider_proxy_update(&ExperimentalProviderProxyUpdateInput {
+                provider_id: field(input, "providerID")?,
+                location: field(input, "location")?,
+                proxy: field(input, "proxy")?,
             })
             .cast())
         })()),

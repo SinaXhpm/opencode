@@ -47,7 +47,7 @@ export const withProxy = (init: RequestInit, proxy: string, url: string | URL | 
   const listed = noProxyEntry(host)
   if (listed !== undefined)
     return {
-      refused: `NO_PROXY lists "${listed}", so this account's request to ${host} would skip its proxy; remove it from NO_PROXY`,
+      refused: `NO_PROXY lists "${listed}", so the request to ${host} would skip its proxy; remove it from NO_PROXY`,
     }
   return { init: { ...init, proxy } as RequestInit }
 }

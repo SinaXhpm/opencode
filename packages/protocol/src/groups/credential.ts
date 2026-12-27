@@ -36,6 +36,10 @@ export const CredentialGroup = HttpApiGroup.make("server.credential")
         label: Schema.optional(Schema.String),
         experimental: Schema.optional(
           Schema.Struct({
+            key: Schema.optional(Schema.NonEmptyString).annotate({
+              description:
+                "Experimental: may change without compatibility guarantees. Replaces the API key of a credential that holds one.",
+            }),
             proxy: Schema.optional(Schema.NullOr(Schema.String)).annotate({
               description:
                 "Experimental: may change without compatibility guarantees. HTTP or HTTPS proxy the account's own requests go through: its token renewals and model requests. `null` removes it, so they take the server's own route.",
@@ -51,7 +55,7 @@ export const CredentialGroup = HttpApiGroup.make("server.credential")
           identifier: "credential.update",
           summary: "Update credential",
           description:
-            "Update a stored credential's label, or its experimental proxy. Fails with an invalid request for a proxy that isn't an HTTP or HTTPS URL.",
+            "Update a stored credential's label, or its experimental API key or proxy. Fails with an invalid request for a proxy that isn't an HTTP or HTTPS URL, and for a key when the credential is a sign-in.",
         }),
       ),
   )

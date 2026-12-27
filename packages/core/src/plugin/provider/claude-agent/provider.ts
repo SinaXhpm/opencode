@@ -5,6 +5,7 @@ import type { Context } from "@opencode/plugin/effect/plugin"
 import { Effect, Option, Schema, Stream } from "effect"
 import { Model } from "../../../model.js"
 import { Provider } from "../../../provider.js"
+import type { ProviderProxy } from "../../../provider-proxy.js"
 import type { ClaudeIO } from "./claude/io.js"
 import type { ClaudeProbe } from "./claude/probe.js"
 import { ClaudeQueryOptions } from "./claude/query-options.js"
@@ -46,6 +47,7 @@ export const register = Effect.fn("ClaudeProvider.register")(function* (
   ctx: Context,
   status: ClaudeStatus.Interface,
   io: ClaudeIO.Interface,
+  findProxy: FindProxy,
 ) {
   const saved = Schema.decodeUnknownOption(Catalog)(yield* ctx.storage.get(CATALOG_KEY))
   const current = { catalog: Option.getOrElse(saved, (): Catalog => ({ models: [] })) }
@@ -75,7 +77,7 @@ export const register = Effect.fn("ClaudeProvider.register")(function* (
         // A live switch only measures one window. Its process's startup list may already be stale.
         const next = { priceSource: previous.priceSource, models: previous.models }
         if (state.type === "ready") {
-          const baseURL = (yield* connection(ctx)).ANTHROPIC_BASE_URL ?? io.env().ANTHROPIC_BASE_URL
+          const baseURL = (yield* connection(ctx, findProxy)).ANTHROPIC_BASE_URL ?? io.env().ANTHROPIC_BASE_URL
           next.priceSource = priceSource(state.probe.account, baseURL)
           next.models = fromClaude(state.probe.models, previous.models)
         }
@@ -111,13 +113,16 @@ export const register = Effect.fn("ClaudeProvider.register")(function* (
   }
 })
 
-export const connection = Effect.fn("ClaudeProvider.connection")(function* (ctx: Context) {
+export type FindProxy = Effect.Success<typeof ProviderProxy.finder>
+
+export const connection = Effect.fn("ClaudeProvider.connection")(function* (ctx: Context, findProxy: FindProxy) {
   const provider = yield* ctx.provider.get({ providerID: ID }).pipe(Effect.option)
   if (Option.isNone(provider)) return {}
   const info = provider.value.data
-  // The login check and model list run as the active account, so through its proxy, as its chats do.
+  // The login check and model list run as the active account, so through its proxy, else the provider's, as its chats do.
   const active = yield* ctx.integration.connection.active(ID)
-  const proxy = active?.type === "credential" ? active.experimental?.proxy : undefined
+  const own = active?.type === "credential" ? active.experimental?.proxy : undefined
+  const proxy = own ?? (yield* findProxy(ID))
   return ClaudeQueryOptions.connectionEnv({
     settings: proxy === undefined ? info.settings : { ...info.settings, proxy },
     headers: info.headers,

@@ -11,6 +11,7 @@ import { ClaudeProvider } from "./provider.js"
 import { ClaudeSessionHooks } from "./session.js"
 import { ClaudeWebSearchProvider } from "./websearch.js"
 import { Environment } from "../../../environment/index.js"
+import { ProviderProxy } from "../../../provider-proxy.js"
 import type { PluginInternal } from "../../internal.js"
 
 export const ID = "opencode.provider.claude-agent"
@@ -26,9 +27,10 @@ export const make = (io: ClaudeIO.Interface, registry = ClaudeSessions.registry(
       const remote = Option.isSome(environment) && !environment.value.local
       if (remote) return
 
+      const findProxy = yield* ProviderProxy.finder
       const status = yield* ClaudeStatus.make(
         io,
-        () => ClaudeProvider.connection(ctx),
+        () => ClaudeProvider.connection(ctx, findProxy),
         () => ClaudeProvider.configDirs(ctx),
       )
       const sessions = yield* registry.attach({ io, status, storage: ctx.storage, directory: ctx.location.directory })
@@ -60,12 +62,12 @@ export const make = (io: ClaudeIO.Interface, registry = ClaudeSessions.registry(
           if (Option.isSome(session) && session.value.parentID) yield* sessions.retire(event.sessionID)
         }),
       )
-      yield* ClaudeProvider.register(ctx, status, io)
+      yield* ClaudeProvider.register(ctx, status, io, findProxy)
       yield* ClaudeIntegration.register(ctx, status)
       yield* ClaudeAISDK.register(ctx, sessions)
       yield* ClaudeSessionHooks.register(ctx)
       yield* ClaudeInstructions.register(ctx)
-      yield* ClaudeWebSearchProvider.register(ctx, io)
+      yield* ClaudeWebSearchProvider.register(ctx, io, findProxy)
     }),
   } satisfies PluginInternal.InternalPlugin)
 

@@ -22,6 +22,8 @@ import { Integration } from "@opencode/schema/integration"
 import { Credential } from "./credential.js"
 import { State } from "./state.js"
 import { Bus } from "./bus.js"
+import { Config } from "./config.js"
+import { ProviderProxy } from "./provider-proxy.js"
 import { providerAccess } from "./integration/access.js"
 import { IntegrationConnection } from "./integration/connection.js"
 import { AppProcess } from "@opencode/util/process"
@@ -296,7 +298,10 @@ type PendingAttempt = {
   integrationID: ID
   methodID: MethodID
   label?: string
+  /** Saved with the account. */
   proxy?: string
+  /** What the sign-in's own requests go through: the account's proxy, else its provider's. */
+  route?: string
   scope: Scope.Closeable
   time: AttemptTime
 }
@@ -692,6 +697,12 @@ const layer = Layer.effect(
     )
     const wakeCommand = yield* startScrubber(commandAttempts, (_, attempt) => close(attempt.scope))
 
+    const providerProxy = yield* ProviderProxy.finder
+    // What an account's sign-in, renewal and sign-out go through: its own proxy, else its provider's.
+    const routeOf = Effect.fnUntraced(function* (integrationID: ID, own: string | undefined) {
+      return own ?? (yield* providerProxy(integrationID))
+    })
+
     const connectOAuth = Effect.fn("Integration.oauth.connect")(function* (input: {
       readonly integrationID: ID
       readonly methodID: MethodID
@@ -708,8 +719,9 @@ const layer = Layer.effect(
       if (invalid) return yield* new AuthorizationError({ cause: new Error(invalid) })
       const attemptScope = yield* Scope.fork(scope)
       // The sign-in's own requests, such as a token exchange, already go the way the account's will.
+      const route = yield* routeOf(input.integrationID, input.proxy)
       const authorization = yield* authorize(method.authorize(answer)).pipe(
-        Effect.provideService(Credential.CurrentProxy, input.proxy),
+        Effect.provideService(Credential.CurrentProxy, route),
         Scope.provide(attemptScope),
         Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(attemptScope, exit) : Effect.void)),
       )
@@ -726,6 +738,7 @@ const layer = Layer.effect(
           methodID: input.methodID,
           label: input.label,
           proxy: input.proxy,
+          route,
           scope: attemptScope,
           time,
         }),
@@ -733,7 +746,7 @@ const layer = Layer.effect(
       wakeOAuth()
       if (authorization.mode === "auto") {
         yield* authorization.callback.pipe(
-          Effect.provideService(Credential.CurrentProxy, input.proxy),
+          Effect.provideService(Credential.CurrentProxy, route),
           Effect.exit,
           Effect.flatMap((exit) => settle(id, exit)),
           Effect.forkIn(attemptScope, { startImmediately: true }),
@@ -858,7 +871,10 @@ const layer = Layer.effect(
           if (!refresh || !Credential.expiring(credential.value, yield* Clock.currentTimeMillis))
             return credential.value
           return yield* authorize(credentials.refresh(credential.id, { stale: Credential.expiring, refresh })).pipe(
-            Effect.provideService(Credential.CurrentProxy, credential.proxy),
+            Effect.provideService(
+              Credential.CurrentProxy,
+              yield* routeOf(credential.integrationID, credential.proxy),
+            ),
           )
         }),
         key: Effect.fn("Integration.connection.key")(function* (input) {
@@ -912,7 +928,10 @@ const layer = Layer.effect(
               : undefined
           if (credential && value?.type === "oauth" && revoke)
             yield* revoke(value).pipe(
-              Effect.provideService(Credential.CurrentProxy, credential.proxy),
+              Effect.provideService(
+                Credential.CurrentProxy,
+                yield* routeOf(credential.integrationID, credential.proxy),
+              ),
               Effect.catchCause((cause) =>
                 Effect.logWarning("remote sign-out was not confirmed; removing the local credential", {
                   integrationID: credential.integrationID,
@@ -963,7 +982,7 @@ const layer = Layer.effect(
               ? attempt.authorization.callback
               : attempt.authorization.callback(input.code as string)
           const exit = yield* authorize(callback).pipe(
-            Effect.provideService(Credential.CurrentProxy, attempt.proxy),
+            Effect.provideService(Credential.CurrentProxy, attempt.route),
             Effect.exit,
           )
           yield* settle(input.attemptID, exit)
@@ -1028,5 +1047,5 @@ const answerError = (form: ReadonlyArray<Form.Field> | undefined, answer: Form.A
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [Credential.node, Bus.node, AppProcess.node],
+  deps: [Credential.node, Bus.node, AppProcess.node, Config.node],
 })

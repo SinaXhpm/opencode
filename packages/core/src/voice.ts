@@ -13,11 +13,13 @@ import {
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { Context, Effect, Layer, Schema } from "effect"
 import { HttpClient } from "effect/http"
+import { Config } from "./config.js"
 import { Credential } from "./credential.js"
 import { AIHttpClient, aiHttpClient } from "./effect/app-node-platform.js"
 import { Integration } from "./integration.js"
 import { Model } from "./model.js"
 import { ModelsDev } from "./models-dev.js"
+import { ProviderProxy } from "./provider-proxy.js"
 
 export interface ModelInfo {
   readonly model: string
@@ -64,6 +66,7 @@ export const layer = Layer.effect(
     const integrations = yield* Integration.Service
     const modelService = yield* Model.Service
     const modelsDev = yield* ModelsDev.Service
+    const providerProxy = yield* ProviderProxy.finder
 
     // Integration lists the active credential first, then newer stored credentials, then non-empty env vars.
     const findConnection = (provider: string, methods: readonly string[] = ["key"]) =>
@@ -228,7 +231,14 @@ export const layer = Layer.effect(
               ...(offer.model?.headers ? { headers: offer.model.headers } : {}),
               auth,
             }
-          : yield* resolveAccess(integrations, offer.provider, offer.connection, offer.model, auth)
+          : yield* resolveAccess(
+              integrations,
+              offer.provider,
+              offer.connection,
+              offer.model,
+              auth,
+              yield* providerProxy(offer.provider),
+            )
 
       if (access === undefined)
         return yield* new UnavailableError({
@@ -264,7 +274,7 @@ export const layer = Layer.effect(
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [Integration.node, Model.node, ModelsDev.node, aiHttpClient],
+  deps: [Integration.node, Model.node, ModelsDev.node, aiHttpClient, Config.node],
 })
 
 /** OpenCode hosts GPT-Live on its OpenAI account, billed to the workspace whose credential starts a session. */
@@ -294,12 +304,18 @@ const resolveAccess = Effect.fnUntraced(function* (
   connection: Integration.Info["connections"][number] | undefined,
   model: Model.Info | undefined,
   auth: RealtimeAuth,
+  providerProxy: string | undefined,
 ) {
-  // A voice session starts on the server's own route, so an account with a proxy can't start one.
+  // A voice session starts on the server's own route, so an account or provider with a proxy can't start one.
   if (connection?.type === "credential" && connection.experimental?.proxy !== undefined)
     return yield* new UnavailableError({
       service: provider,
       message: "Voice doesn't go through an account proxy yet; use an account without one",
+    })
+  if (providerProxy !== undefined)
+    return yield* new UnavailableError({
+      service: provider,
+      message: `Voice only goes through the main proxy; remove the one set for ${provider}`,
     })
   const resolved = connection
     ? yield* integrations.connection

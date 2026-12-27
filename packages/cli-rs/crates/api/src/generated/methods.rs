@@ -99,6 +99,11 @@ impl Client {
     endpoint!(" `GET /api/provider` (`list`)", provider_list, provider_list_call, json, ProviderListOutput, input: ProviderListInput);
     endpoint!(" `GET /api/provider/:providerID` (`get`)", provider_get, provider_get_call, json, ProviderGetOutput, input: ProviderGetInput);
     endpoint!(" `POST /api/experimental/provider/custom` (`custom.create`)", experimental_provider_custom_create, experimental_provider_custom_create_call, empty, (), input: ExperimentalProviderCustomCreateInput);
+    endpoint!(" `GET /api/experimental/provider/custom` (`custom.list`)", experimental_provider_custom_list, experimental_provider_custom_list_call, data, ExperimentalProviderCustomListOutput, input: ExperimentalProviderCustomListInput);
+    endpoint!(" `PUT /api/experimental/provider/custom/:providerID` (`custom.update`)", experimental_provider_custom_update, experimental_provider_custom_update_call, empty, (), input: ExperimentalProviderCustomUpdateInput);
+    endpoint!(" `DELETE /api/experimental/provider/custom/:providerID` (`custom.remove`)", experimental_provider_custom_remove, experimental_provider_custom_remove_call, empty, (), input: ExperimentalProviderCustomRemoveInput);
+    endpoint!(" `GET /api/experimental/provider/proxy` (`proxy.list`)", experimental_provider_proxy_list, experimental_provider_proxy_list_call, data, ExperimentalProviderProxyListOutput, input: ExperimentalProviderProxyListInput);
+    endpoint!(" `PUT /api/experimental/provider/proxy/:providerID` (`proxy.update`)", experimental_provider_proxy_update, experimental_provider_proxy_update_call, empty, (), input: ExperimentalProviderProxyUpdateInput);
     endpoint!(" `GET /api/integration` (`list`)", integration_list, integration_list_call, json, IntegrationListOutput, input: IntegrationListInput);
     endpoint!(" `GET /api/integration/:integrationID` (`get`)", integration_get, integration_get_call, json, IntegrationGetOutput, input: IntegrationGetInput);
     endpoint!(" `POST /api/integration/:integrationID/connect/key` (`connect.key`)", integration_connect_key, integration_connect_key_call, empty, (), input: IntegrationConnectKeyInput);

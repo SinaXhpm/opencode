@@ -13,6 +13,8 @@ import { SessionTable } from "./session/sql.js"
 import { freeze } from "immer"
 import { AISDKNative } from "./aisdk-native.js"
 
+export { compatibility } from "./model/compatibility.js"
+
 export const ID = Model.ID
 export type ID = typeof ID.Type
 
@@ -436,11 +438,6 @@ export function supportsImage(model: Pick<Info, "capabilities">) {
   return model.capabilities.input.some((item) => item.startsWith("image"))
 }
 
-export function compatibility(input: unknown): Compatibility | undefined {
-  if (typeof input === "string") return { reasoningField: input }
-  if (typeof input !== "object" || input === null || Array.isArray(input) || !("field" in input)) return undefined
-  return typeof input.field === "string" ? { reasoningField: input.field } : undefined
-}
 
 export function parse(input: string): { providerID: Provider.ID; modelID: ID } {
   const index = input.indexOf("/")

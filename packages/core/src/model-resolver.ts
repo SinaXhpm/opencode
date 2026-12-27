@@ -17,6 +17,7 @@ import { LayerNodePlatform } from "@opencode/util/effect/app-node-platform"
 import { AISDK } from "./aisdk.js"
 import { AISDKNative } from "./aisdk-native.js"
 import { App } from "./app.js"
+import { Config } from "./config.js"
 import { Credential } from "./credential.js"
 import { Identity } from "./identity.js"
 import { Integration } from "./integration.js"
@@ -25,6 +26,7 @@ import type { RuntimeInfo } from "./model.js"
 import { Npm } from "@opencode/util/npm"
 import { isRecord } from "@opencode/util/record"
 import { Provider } from "./provider.js"
+import { ProviderProxy } from "./provider-proxy.js"
 import { acceptsLiteLLMToken, isLiteLLMProvider } from "./oauth/litellm.js"
 import { inheritedSettings, transcriptionEntrypoints } from "./model/inherit.js"
 import { ProviderPackages } from "./provider-packages.js"
@@ -610,6 +612,7 @@ export const layer = Layer.effect(
     const aisdk = yield* AISDK.Service
     // Only a proxied account's fetch uses it, to name the app as the AI HTTP client would; tests may run without one.
     const userAgent = Option.getOrUndefined(Option.map(yield* Effect.serviceOption(App.Service), App.useragent))
+    const providerProxy = yield* ProviderProxy.finder
     const dependencies: Dependencies = {
       loadPackage: (specifier) => Provider.loadPackage(specifier, npm),
       loadAISDK: (model) => aisdk.model(model),
@@ -627,7 +630,8 @@ export const layer = Layer.effect(
           ? yield* integrations.connection.active(provider?.integrationID ?? Integration.ID.make(selected.providerID))
           : undefined
       const credential = connection ? yield* integrations.connection.resolve(connection) : undefined
-      const proxy = connection?.type === "credential" ? connection.experimental?.proxy : undefined
+      const own = connection?.type === "credential" ? connection.experimental?.proxy : undefined
+      const proxy = own ?? (yield* providerProxy(selected.providerID, provider?.integrationID ?? selected.providerID))
       const selectedVariant = yield* withVariant(selected, variant)
       const headers = yield* authorized(identities.headers(selectedVariant.headers))
       const defaults = inheritedSettings(provider, selectedVariant.package)
@@ -677,23 +681,24 @@ export const layer = Layer.effect(
         provider,
         credential,
         credentialID: connection?.type === "credential" ? connection.id : undefined,
+        accountProxy: own,
         proxy,
         runtimeInfo,
       }
     })
     const load = Effect.fn("ModelResolver.resolveModel")(function* (selected: Info, variant?: VariantID) {
-      const { provider, credential, credentialID, proxy, runtimeInfo } = yield* prepare(selected, variant)
+      const { provider, credential, credentialID, accountProxy, proxy, runtimeInfo } = yield* prepare(selected, variant)
       // A proxy stored before its integration lost support, or written directly, still never carries only part of the
       // account's requests: its prompts don't go out either.
       const integrationID = provider?.integrationID ?? selected.providerID
-      if (proxy !== undefined && !Credential.proxyIntegrations.has(integrationID))
+      if (accountProxy !== undefined && !Credential.proxyIntegrations.has(integrationID))
         return yield* new Integration.AuthorizationError({
-          cause: new Error(Credential.proxyError(integrationID, proxy)),
+          cause: new Error(Credential.proxyError(integrationID, accountProxy)),
         })
-      // A client certificate is presented by the AI HTTP client, which an account's own fetch goes around.
+      // A client certificate is presented by the AI HTTP client, which a proxied request's own fetch goes around.
       if (proxy !== undefined && Provider.tls(provider?.settings ?? {}) !== undefined)
         return yield* new Integration.AuthorizationError({
-          cause: new Error(`${selected.providerID} can't use a client certificate and an account proxy together`),
+          cause: new Error(`${selected.providerID} can't use a client certificate and its own proxy together`),
         })
       // An enabled provider without a key is a keyless host: the package gets `apiKey: false` and builds no auth. AI SDK
       // packages read their own environment, so they keep their settings.
@@ -721,8 +726,8 @@ export const layer = Layer.effect(
         limit: selected.limit,
         compaction: runtimeInfo.settings?.compaction,
         cache: runtimeInfo.settings?.cache,
-        // The WebSocket transport can't present a client certificate or send on an account's fetch, so `tls` and an
-        // account proxy keep the model on HTTP.
+        // The WebSocket transport can't present a client certificate or send on a proxied fetch, so `tls` and an
+        // account's or provider's proxy keep the model on HTTP.
         transport:
           Provider.tls(provider?.settings ?? {}) || proxy !== undefined ? "http" : provider?.settings?.transport,
         chunkTimeout: Provider.timeout(provider?.settings?.chunkTimeout),
@@ -742,7 +747,7 @@ export const layer = Layer.effect(
       // A media request takes no fetch from its model, so it would leave on the server's own route.
       if (proxy !== undefined)
         return yield* new Integration.AuthorizationError({
-          cause: new Error(`${kind} models don't send through an account proxy yet; use an account without one`),
+          cause: new Error(`${kind} models only send through the main proxy; remove the one set for ${ref.providerID}`),
         })
       // Same no-key rule as chat in `load`.
       const keyless =
@@ -805,5 +810,5 @@ function usesAPIKeyAuth(packageName: string | undefined) {
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [Provider.node, Model.node, Integration.node, Identity.node, Npm.node, AISDK.node],
+  deps: [Provider.node, Model.node, Integration.node, Identity.node, Npm.node, AISDK.node, Config.node],
 })

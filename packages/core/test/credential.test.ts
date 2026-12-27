@@ -168,6 +168,8 @@ describe("Credential", () => {
         { type: Credential.Event.Updated.type, data: { integrationID, credentialID: newer.id } },
         { type: Credential.Event.Switched.type, data: { integrationID, credentialID: newer.id } },
         { type: Credential.Event.Switched.type, data: { integrationID, credentialID: older.id } },
+        // The active account's new key.
+        { type: Credential.Event.Switched.type, data: { integrationID, credentialID: older.id } },
         { type: Credential.Event.Updated.type, data: { integrationID, credentialID: older.id } },
         { type: Credential.Event.Updated.type, data: { integrationID, credentialID: newer.id } },
         { type: Credential.Event.Updated.type, data: { integrationID, credentialID: replacement.id } },

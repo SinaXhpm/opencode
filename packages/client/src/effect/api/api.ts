@@ -1738,8 +1738,68 @@ export type ExperimentalProviderCustomCreateOperation<E = never> = (
   input: ExperimentalProviderCustomCreateInput,
 ) => Effect.Effect<ExperimentalProviderCustomCreateOutput, E>
 
+export type ExperimentalProviderCustomListInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalProviderCustomListOutput = ReadonlyArray<Provider.CustomInfo>
+export type ExperimentalProviderCustomListOperation<E = never> = (
+  input?: ExperimentalProviderCustomListInput,
+) => Effect.Effect<ExperimentalProviderCustomListOutput, E>
+
+export type ExperimentalProviderCustomUpdateInput = {
+  readonly providerID: Provider.ID
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly name: string
+  readonly package: Provider.CustomPackage
+  readonly baseURL: string
+  readonly apiKey?: string | undefined
+  readonly headers?: { readonly [x: string]: string } | undefined
+  readonly discovery?: Provider.CustomDiscovery | undefined
+  readonly models?: ReadonlyArray<Provider.CustomModel> | undefined
+}
+export type ExperimentalProviderCustomUpdateOutput = void
+export type ExperimentalProviderCustomUpdateOperation<E = never> = (
+  input: ExperimentalProviderCustomUpdateInput,
+) => Effect.Effect<ExperimentalProviderCustomUpdateOutput, E>
+
+export type ExperimentalProviderCustomRemoveInput = {
+  readonly providerID: Provider.ID
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalProviderCustomRemoveOutput = void
+export type ExperimentalProviderCustomRemoveOperation<E = never> = (
+  input: ExperimentalProviderCustomRemoveInput,
+) => Effect.Effect<ExperimentalProviderCustomRemoveOutput, E>
+
+export type ExperimentalProviderProxyListInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalProviderProxyListOutput = { readonly [x: string]: string }
+export type ExperimentalProviderProxyListOperation<E = never> = (
+  input?: ExperimentalProviderProxyListInput,
+) => Effect.Effect<ExperimentalProviderProxyListOutput, E>
+
+export type ExperimentalProviderProxyUpdateInput = {
+  readonly providerID: Provider.ID
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly proxy: string | null
+}
+export type ExperimentalProviderProxyUpdateOutput = void
+export type ExperimentalProviderProxyUpdateOperation<E = never> = (
+  input: ExperimentalProviderProxyUpdateInput,
+) => Effect.Effect<ExperimentalProviderProxyUpdateOutput, E>
+
 export interface ExperimentalProviderApi<E = never> {
-  readonly custom: { readonly create: ExperimentalProviderCustomCreateOperation<E> }
+  readonly custom: {
+    readonly create: ExperimentalProviderCustomCreateOperation<E>
+    readonly list: ExperimentalProviderCustomListOperation<E>
+    readonly update: ExperimentalProviderCustomUpdateOperation<E>
+    readonly remove: ExperimentalProviderCustomRemoveOperation<E>
+  }
+  readonly proxy: {
+    readonly list: ExperimentalProviderProxyListOperation<E>
+    readonly update: ExperimentalProviderProxyUpdateOperation<E>
+  }
 }
 
 export type IntegrationListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
@@ -2050,7 +2110,7 @@ export type CredentialCreateOperation<E = never> = (
 export type CredentialUpdateInput = {
   readonly credentialID: Credential.ID
   readonly label?: string | undefined
-  readonly experimental?: { readonly proxy?: string | null | undefined } | undefined
+  readonly experimental?: { readonly key?: string | undefined; readonly proxy?: string | null | undefined } | undefined
 }
 export type CredentialUpdateOutput = void
 export type CredentialUpdateOperation<E = never> = (

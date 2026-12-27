@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import path from "path"
 import { Cause, Clock, Duration, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
+import { Config } from "@opencode/core/config"
 import { Credential } from "@opencode/core/credential"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
@@ -15,7 +16,10 @@ import { trackSleeps } from "./lib/clock"
 import { eventually } from "./lib/eventually"
 import { testEffect } from "./lib/effect"
 
-const it = testEffect(AppNodeBuilder.build(LayerNode.group([Integration.node, Credential.node, Bus.node])))
+const noConfig = Config.node.replace(Config.testLayer())
+const it = testEffect(
+  AppNodeBuilder.build(LayerNode.group([Integration.node, Credential.node, Bus.node]), [noConfig]),
+)
 const failingCredentialNode = makeGlobalNode({
   service: Credential.Service,
   layer: Layer.succeed(
@@ -34,7 +38,10 @@ const failingCredentialNode = makeGlobalNode({
   deps: [],
 })
 const failingIt = testEffect(
-  AppNodeBuilder.build(LayerNode.group([Integration.node, Bus.node]), [Credential.node.replace(failingCredentialNode)]),
+  AppNodeBuilder.build(LayerNode.group([Integration.node, Bus.node]), [
+    noConfig,
+    Credential.node.replace(failingCredentialNode),
+  ]),
 )
 
 describe("Integration", () => {
@@ -660,7 +667,7 @@ describe("Integration", () => {
   testEffect(Layer.empty).effect("stops scrubbing once OAuth attempts drain", () =>
     Effect.gen(function* () {
       const sleeps = yield* trackSleeps
-      const layer = AppNodeBuilder.build(LayerNode.group([Integration.node, Credential.node, Bus.node]))
+      const layer = AppNodeBuilder.build(LayerNode.group([Integration.node, Credential.node, Bus.node]), [noConfig])
       yield* Effect.gen(function* () {
         const integrations = yield* Integration.Service
         const integrationID = Integration.ID.make("openai")

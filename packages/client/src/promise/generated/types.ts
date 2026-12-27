@@ -309,6 +309,22 @@ export type VoiceWebSocketTransport = { type: "websocket"; url: string; token: s
 
 export type IntegrationID = string
 
+export type ProviderCustomPackage =
+  | "@opencode/ai/providers/openai-compatible"
+  | "@opencode/ai/providers/anthropic-compatible"
+
+export type ProviderCustomDiscoveryFormat = "openai" | "openrouter" | "litellm"
+
+export type ProviderCustomModel = {
+  id: string
+  name?: string
+  context?: number
+  output?: number
+  tools?: boolean
+  images?: boolean
+  reasoning?: boolean
+}
+
 export type IntegrationMethodID = string
 
 export type IntegrationEnvMethod = { type: "env"; names: Array<string> }
@@ -1062,6 +1078,8 @@ export type VoiceModel = {
 }
 
 export type VoiceTransport = VoiceWebRTCTransport | VoiceWebSocketTransport
+
+export type ProviderCustomDiscovery = { format: ProviderCustomDiscoveryFormat; path?: string }
 
 export type IntegrationCommandMethod = {
   id: IntegrationMethodID
@@ -2721,6 +2739,16 @@ export type VoiceModelsResponse = { data: { models: Array<VoiceModel>; default?:
 
 export type VoiceSessionResponse = { data: { transport: VoiceTransport } }
 
+export type ProviderCustomInfo = {
+  id: string
+  name: string
+  package: ProviderCustomPackage
+  baseURL: string
+  headers?: { [x: string]: string }
+  discovery?: ProviderCustomDiscovery
+  models?: Array<ProviderCustomModel>
+}
+
 export type CredentialValue = CredentialOAuth | CredentialKey | CredentialExternal
 
 export type ConnectionInfo = ConnectionCredentialInfo | ConnectionEnvInfo
@@ -3217,6 +3245,7 @@ export type ConfigEntry =
           subagent_depth?: number
           location_idle_timeout?: string | false
           machine_relays?: Array<string> | false
+          provider_proxies?: { [x: string]: string }
           policies?: Array<{
             action:
               | "provider.use"
@@ -4901,6 +4930,57 @@ export type ExperimentalProviderCustomCreateInput = {
 
 export type ExperimentalProviderCustomCreateOutput = void
 
+export type ExperimentalProviderCustomListInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalProviderCustomListOutput = { data: Array<ProviderCustomInfo> }["data"]
+
+export type ExperimentalProviderCustomUpdateInput = {
+  readonly providerID: string
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly name: string
+  readonly package: "@opencode/ai/providers/openai-compatible" | "@opencode/ai/providers/anthropic-compatible"
+  readonly baseURL: string
+  readonly apiKey?: string | undefined
+  readonly headers?: { readonly [x: string]: string } | undefined
+  readonly discovery?: { readonly format: "openai" | "openrouter" | "litellm"; readonly path?: string } | undefined
+  readonly models?:
+    | ReadonlyArray<{
+        readonly id: string
+        readonly name?: string
+        readonly context?: number
+        readonly output?: number
+        readonly tools?: boolean
+        readonly images?: boolean
+        readonly reasoning?: boolean
+      }>
+    | undefined
+}
+
+export type ExperimentalProviderCustomUpdateOutput = void
+
+export type ExperimentalProviderCustomRemoveInput = {
+  readonly providerID: string
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalProviderCustomRemoveOutput = void
+
+export type ExperimentalProviderProxyListInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalProviderProxyListOutput = { data: { [x: string]: string } }["data"]
+
+export type ExperimentalProviderProxyUpdateInput = {
+  readonly providerID: string
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly proxy: string | null
+}
+
+export type ExperimentalProviderProxyUpdateOutput = void
+
 export type IntegrationListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 
 export type IntegrationListOutput = { location: LocationPublicRef; data: Array<IntegrationInfo> }
@@ -5124,7 +5204,7 @@ export type CredentialCreateOutput = { data: CredentialEntry }["data"]
 export type CredentialUpdateInput = {
   readonly credentialID: string
   readonly label?: string | undefined
-  readonly experimental?: { readonly proxy?: string | null | undefined } | undefined
+  readonly experimental?: { readonly key?: string | undefined; readonly proxy?: string | null | undefined } | undefined
 }
 
 export type CredentialUpdateOutput = void

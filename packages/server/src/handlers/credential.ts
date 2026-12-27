@@ -53,13 +53,23 @@ export const CredentialHandler = HttpApiBuilder.group(Api, "server.credential", 
         Effect.fnUntraced(function* (ctx) {
           const credential = yield* Credential.Service
           const proxy = ctx.payload.experimental?.proxy
-          // An unknown credential has nothing to proxy; the update below skips it.
-          const integrationID =
-            typeof proxy === "string" ? (yield* credential.get(ctx.params.credentialID))?.integrationID : undefined
+          const key = ctx.payload.experimental?.key
+          // An unknown credential has nothing to change; the update below skips it.
+          const current =
+            typeof proxy === "string" || key !== undefined ? yield* credential.get(ctx.params.credentialID) : undefined
           const invalid =
-            typeof proxy === "string" && integrationID !== undefined ? Credential.proxyError(integrationID, proxy) : undefined
+            typeof proxy === "string" && current ? Credential.proxyError(current.integrationID, proxy) : undefined
           if (invalid) return yield* new InvalidRequestError({ message: invalid, field: "experimental.proxy" })
-          yield* credential.update(ctx.params.credentialID, { label: ctx.payload.label, proxy })
+          if (key !== undefined && current && current.value.type !== "key")
+            return yield* new InvalidRequestError({
+              message: "This account is a sign-in, not an API key; sign in again to replace it",
+              field: "experimental.key",
+            })
+          yield* credential.update(ctx.params.credentialID, {
+            label: ctx.payload.label,
+            proxy,
+            ...(key !== undefined && current?.value.type === "key" ? { value: { ...current.value, key } } : {}),
+          })
           return HttpApiSchema.NoContent.make()
         }),
       )

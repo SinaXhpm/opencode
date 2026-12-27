@@ -9,7 +9,11 @@ import { ClaudeWebSearch } from "./claude/websearch.js"
 import { ClaudeProvider } from "./provider.js"
 
 // Never made the default: users pick it in their config
-export const register = Effect.fn("ClaudeWebSearchProvider.register")(function* (ctx: Context, io: ClaudeIO.Interface) {
+export const register = Effect.fn("ClaudeWebSearchProvider.register")(function* (
+  ctx: Context,
+  io: ClaudeIO.Interface,
+  findProxy: ClaudeProvider.FindProxy,
+) {
   const claude = yield* ClaudeWebSearch.Service
   const state = { connected: (yield* ctx.integration.connection.active(ClaudeProvider.ID)) !== undefined }
 
@@ -18,7 +22,7 @@ export const register = Effect.fn("ClaudeWebSearchProvider.register")(function* 
     editor.add({
       id: ClaudeProvider.ID,
       name: "Claude Agent",
-      execute: (input) => search(ctx, io, claude, input.query),
+      execute: (input) => search(ctx, io, claude, findProxy, input.query),
     })
   })
 
@@ -38,13 +42,14 @@ const search = Effect.fn("ClaudeWebSearchProvider.search")(function* (
   ctx: Context,
   io: ClaudeIO.Interface,
   claude: ClaudeWebSearch.Interface,
+  findProxy: ClaudeProvider.FindProxy,
   query: string,
 ) {
   const executable = io.which()
   if (!executable) return yield* Effect.fail(new Error("Install Claude Code and run `claude auth login` first"))
   const provider = Option.getOrUndefined(yield* ctx.provider.get({ providerID: ClaudeProvider.ID }).pipe(Effect.option))
   // The search runs as the active account, so through its proxy, as its chats do.
-  const connection = yield* ClaudeProvider.connection(ctx)
+  const connection = yield* ClaudeProvider.connection(ctx, findProxy)
   // Chats move to the next account folder when a plan limit refuses them, and the search follows them there
   const last = yield* ctx.storage.get(ClaudeAccounts.LAST)
   const dir = ClaudeQueryOptions.configDirs(provider?.data.settings?.configDir).find((dir) => dir === last)

@@ -14,6 +14,7 @@ import { Identity } from "../../identity.js"
 import { IntegrationConnection } from "../../integration/connection.js"
 import { Model } from "../../model.js"
 import { Provider } from "../../provider.js"
+import { ProviderProxy } from "../../provider-proxy.js"
 import { SharedCache } from "../../shared-cache.js"
 import { Variant } from "../../variant.js"
 import type { PluginInternal } from "../internal.js"
@@ -61,6 +62,7 @@ type Target = {
   readonly headers: Readonly<Record<string, string>>
   readonly apiKey: string | undefined
   readonly tls: Provider.Settings["tls"]
+  readonly proxy: string | undefined
 }
 
 type State = { readonly key: string; readonly models: readonly Listed[] }
@@ -178,6 +180,7 @@ export const GatewayDiscoveryPlugin = define({
 
     const targets = Effect.fnUntraced(function* () {
       const entries = yield* config.entries()
+      const proxies = ProviderProxy.all(entries)
       // A later document's `discovery` replaces an earlier one's, as for other provider fields.
       const sources = new Map(
         entries.flatMap((entry) =>
@@ -207,6 +210,7 @@ export const GatewayDiscoveryPlugin = define({
             identity: provider?.experimental?.identity ?? folded.identity,
             headers: provider?.headers ?? folded.headers ?? {},
             tls: Provider.tls(folded.settings ?? provider?.settings ?? {}),
+            proxy: (Object.hasOwn(proxies, id) && proxies[id]) || undefined,
             apiKey:
               folded.env.map((name) => process.env[name]).find(Boolean) ??
               configuredAPIKey(provider?.settings) ??
@@ -244,6 +248,7 @@ export const GatewayDiscoveryPlugin = define({
             auth.success.secret,
             fingerprint(JSON.stringify(target.headers)),
             fingerprint(JSON.stringify(target.tls)),
+            fingerprint(target.proxy),
             target.source.format,
             target.url,
           ].join(":")
@@ -275,6 +280,7 @@ export const GatewayDiscoveryPlugin = define({
               key: item.key,
               load: fetchModels(tls ? ai : http, item.target, auth.headers, ctx.app).pipe(
                 Effect.provideService(AI.CurrentTls, tls),
+                Effect.provideService(Credential.CurrentProxy, item.target.proxy),
               ),
               keep: (error) => named || !(error instanceof Rejected),
             })
@@ -319,6 +325,7 @@ export const GatewayDiscoveryPlugin = define({
                 fingerprint(target.apiKey),
                 fingerprint(JSON.stringify(target.headers)),
                 fingerprint(JSON.stringify(target.tls)),
+                fingerprint(target.proxy),
                 IntegrationConnection.key(connection),
               ]),
             ),

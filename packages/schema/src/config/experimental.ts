@@ -80,6 +80,10 @@ export class Info extends Schema.Class<Info>("ConfigExperimental.Info")({
       description:
         "Iroh relay server URLs (`http://` or `https://`) for machine connections. Omit to use n0's public relays, set to `false` or `[]` to disable relays (direct UDP only), or provide one or more custom relay URLs. Changes take effect on server restart.",
     }),
+  provider_proxies: Schema.Record(Schema.String, Schema.String).pipe(optional).annotate({
+    description:
+      "HTTP or HTTPS proxy for one provider's requests, by provider ID, such as `{ \"anthropic\": \"http://127.0.0.1:8080\" }`. An account's own proxy comes first; other providers take the server's own route.",
+  }),
   policies: ConfigPolicy.Info.pipe(Schema.Array, optional).annotate({
     description: "Deprecated: use top-level policies. Ordered policies controlling access to configured resources",
   }),

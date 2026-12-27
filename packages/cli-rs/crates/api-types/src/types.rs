@@ -7137,6 +7137,68 @@ pub struct ExperimentalProviderCustomCreateInput {
     pub models: Option<Vec<ProviderCustomModel>>,
 }
 
+/// Input of `Client::experimental_provider_custom_list`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalProviderCustomListInput {
+    pub location: Option<LocationQueryInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProviderCustomInfo {
+    pub id: String,
+    pub name: String,
+    pub package: ProviderCustomPackage,
+    #[serde(rename = "baseURL")]
+    pub base_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers: Option<IndexMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discovery: Option<ProviderCustomDiscovery>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<Vec<ProviderCustomModel>>,
+}
+
+/// Output of `Client::experimental_provider_custom_list`.
+pub type ExperimentalProviderCustomListOutput = Vec<ProviderCustomInfo>;
+
+/// Input of `Client::experimental_provider_custom_update`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExperimentalProviderCustomUpdateInput {
+    pub provider_id: ProviderID,
+    pub location: Option<LocationQueryInput>,
+    pub name: String,
+    pub package: ProviderCustomPackage,
+    pub base_url: String,
+    pub api_key: Option<String>,
+    pub headers: Option<IndexMap<String, String>>,
+    pub discovery: Option<ProviderCustomDiscovery>,
+    pub models: Option<Vec<ProviderCustomModel>>,
+}
+
+/// Input of `Client::experimental_provider_custom_remove`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalProviderCustomRemoveInput {
+    pub provider_id: ProviderID,
+    pub location: Option<LocationQueryInput>,
+}
+
+/// Input of `Client::experimental_provider_proxy_list`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalProviderProxyListInput {
+    pub location: Option<LocationQueryInput>,
+}
+
+/// Output of `Client::experimental_provider_proxy_list`.
+pub type ExperimentalProviderProxyListOutput = IndexMap<String, String>;
+
+/// Input of `Client::experimental_provider_proxy_update`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalProviderProxyUpdateInput {
+    pub provider_id: ProviderID,
+    pub location: Option<LocationQueryInput>,
+    pub proxy: Option<String>,
+}
+
 /// Input of `Client::integration_list`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct IntegrationListInput {
@@ -8389,6 +8451,8 @@ pub type CredentialCreateOutput = CredentialEntry;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct CredentialUpdateInputExperimental {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
     #[serde(default, deserialize_with = "crate::de::double_option", skip_serializing_if = "Option::is_none")]
     pub proxy: Option<Option<String>>,
 }
@@ -15171,6 +15235,8 @@ pub struct ConfigEntryDocumentInfoExperimental {
     pub location_idle_timeout: Option<ConfigEntryDocumentInfoExperimentalLocationIdleTimeout>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine_relays: Option<ConfigEntryDocumentInfoExperimentalMachineRelays>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_proxies: Option<IndexMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policies: Option<Vec<ConfigEntryDocumentInfoPoliciesItem>>,
 }

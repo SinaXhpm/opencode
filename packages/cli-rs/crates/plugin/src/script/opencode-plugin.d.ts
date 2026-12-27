@@ -1523,6 +1523,7 @@ declare module "opencode:plugin" {
       subagent_depth?: number
       location_idle_timeout?: string | false
       machine_relays?: string[] | false
+      provider_proxies?: Record<string, string>
       policies?: Array<{
         action: "provider.use" | "tool.use" | "experimental.tool.auto" | "experimental.permission.save" | "experimental.server.pair" | "integration.connect" | "integration.use" | "mcp.use" | "skill.use" | "plugin.use" | "websearch.use"
         resource: string
@@ -3131,6 +3132,16 @@ declare module "opencode:plugin" {
   }
 
   export type ProviderCustomDiscoveryFormat = "openai" | "openrouter" | "litellm"
+
+  export type ProviderCustomInfo = {
+    id: string
+    name: string
+    package: ProviderCustomPackage
+    baseURL: string
+    headers?: Record<string, string>
+    discovery?: ProviderCustomDiscovery
+    models?: ProviderCustomModel[]
+  }
 
   export type ProviderCustomModel = {
     id: string
@@ -5018,6 +5029,7 @@ declare module "opencode:plugin" {
         credentialID: string
         label?: string | null
         experimental?: {
+          key?: string | null
           proxy?: string | null
         } | null
       }) => Promise<void>
@@ -5452,6 +5464,34 @@ declare module "opencode:plugin" {
             headers?: Record<string, string>
             discovery?: ProviderCustomDiscovery
             models?: ProviderCustomModel[]
+          }) => Promise<void>
+          list: (input?: {
+            location?: { directory?: string }
+          }) => Promise<ProviderCustomInfo[]>
+          remove: (input: {
+            providerID: string
+            location?: { directory?: string }
+          }) => Promise<void>
+          update: (input: {
+            providerID: string
+            location?: { directory?: string }
+            name: string
+            package: ProviderCustomPackage
+            baseURL: string
+            apiKey?: string
+            headers?: Record<string, string>
+            discovery?: ProviderCustomDiscovery
+            models?: ProviderCustomModel[]
+          }) => Promise<void>
+        }
+        proxy: {
+          list: (input?: {
+            location?: { directory?: string }
+          }) => Promise<Record<string, string>>
+          update: (input: {
+            providerID: string
+            location?: { directory?: string }
+            proxy: string | null
           }) => Promise<void>
         }
       }

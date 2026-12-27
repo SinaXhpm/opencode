@@ -1,6 +1,7 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 import { expect } from "bun:test"
+import { OpenCode } from "@opencode/client"
 import { CatalogEntry } from "@opencode/schema/model"
 import { Effect, Schema } from "effect"
 import { eventually } from "../../core/test/lib/eventually"
@@ -310,6 +311,191 @@ it.live(
           }),
         ]),
       })
+    }),
+  15_000,
+)
+
+// Starts a live server and edits, then removes, a provider that was partly written by hand.
+it.live(
+  "edits a custom provider without losing what was written by hand, and removes it with its key and proxy",
+  () =>
+    Effect.gen(function* () {
+      const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-provider-custom-edit-")))
+      const config = path.join(tmp.path, "opencode.jsonc")
+      yield* Effect.promise(() =>
+        fs.writeFile(
+          config,
+          `{
+  // keep this comment
+  "shell": "bash",
+  "providers": {
+    "acme": {
+      "name": "Acme",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "https://old.example/v1", "timeout": 5000 },
+      "headers": { "x-team": "{env:ACME_TEAM}" },
+      "models": {
+        "qwen3-coder": { "name": "Qwen", "cost": { "input": 1, "output": 2 }, "limit": { "context": 1000, "output": 100 } },
+        "gone": {}
+      }
+    },
+    "anthropic": { "settings": { "timeout": 1000 } }
+  }
+}
+`,
+        ),
+      )
+      const server = yield* startServer(tmp.path)
+      const send = (method: string, route: string, body?: unknown) =>
+        Effect.promise(async () => {
+          const url = new URL(route, server.base)
+          url.searchParams.set("location[directory]", tmp.path)
+          const response = await fetch(url, {
+            method,
+            headers: { ...server.headers, "content-type": "application/json" },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          })
+          const text = await response.text()
+          return { status: response.status, body: text ? JSON.parse(text) : undefined }
+        })
+      const written = Effect.promise(async () => Bun.JSONC.parse(await fs.readFile(config, "utf8")))
+      const custom = "/api/experimental/provider/custom"
+      const proxy = "/api/experimental/provider/proxy"
+
+      // A setting for a catalog provider isn't a custom provider.
+      const listed = (yield* send("GET", custom)).body.data
+      expect(listed).toEqual([
+        {
+          id: "acme",
+          name: "Acme",
+          package: "@opencode/ai/providers/openai-compatible",
+          baseURL: "https://old.example/v1",
+          headers: { "x-team": "{env:ACME_TEAM}" },
+          models: [{ id: "qwen3-coder", name: "Qwen", context: 1000, output: 100 }, { id: "gone" }],
+        },
+      ])
+
+      const { id: _id, ...shown } = listed[0]
+      const edited = {
+        ...shown,
+        name: "Acme Gateway",
+        baseURL: "https://new.example/v1",
+        apiKey: "sk-first",
+        models: [{ ...shown.models[0], context: 2000 }, { id: "added" }],
+      }
+      expect((yield* send("PUT", `${custom}/acme`, edited)).status).toBe(204)
+      expect(yield* Effect.promise(() => fs.readFile(config, "utf8"))).toContain("// keep this comment")
+      expect(yield* written).toHaveProperty("providers", {
+        acme: {
+          name: "Acme Gateway",
+          package: "@opencode/ai/providers/openai-compatible",
+          settings: { baseURL: "https://new.example/v1", timeout: 5000 },
+          headers: { "x-team": "{env:ACME_TEAM}" },
+          models: {
+            "qwen3-coder": { name: "Qwen", cost: { input: 1, output: 2 }, limit: { context: 2000, output: 100 } },
+            added: {},
+          },
+        },
+        anthropic: { settings: { timeout: 1000 } },
+      })
+
+      // Another key replaces the one in use instead of adding an account, and no key keeps it.
+      expect((yield* send("PUT", `${custom}/acme`, { ...edited, apiKey: "sk-second" })).status).toBe(204)
+      expect((yield* send("PUT", `${custom}/acme`, { ...edited, apiKey: undefined })).status).toBe(204)
+      const accounts = (yield* send("GET", "/api/credential")).body.data
+      expect(accounts).toHaveLength(1)
+
+      const patch = (body: unknown) => send("PATCH", `/api/credential/${accounts[0].id}`, body)
+      expect((yield* patch({ label: "Work", experimental: { key: "sk-third" } })).status).toBe(204)
+      expect((yield* patch({ experimental: { key: "" } })).status).toBe(400)
+      expect((yield* send("GET", "/api/credential")).body.data).toMatchObject([{ id: accounts[0].id, label: "Work" }])
+
+      expect((yield* send("PUT", `${proxy}/acme`, { proxy: "socks5://127.0.0.1:1080" })).body).toMatchObject({
+        _tag: "InvalidRequestError",
+        field: "proxy",
+      })
+      expect((yield* send("PUT", `${proxy}/acme`, { proxy: " http://127.0.0.1:8080 " })).status).toBe(204)
+      expect((yield* send("PUT", `${proxy}/anthropic`, { proxy: "http://127.0.0.1:8081" })).status).toBe(204)
+      expect((yield* send("GET", proxy)).body.data).toEqual({
+        acme: "http://127.0.0.1:8080",
+        anthropic: "http://127.0.0.1:8081",
+      })
+
+      expect((yield* send("PUT", `${custom}/anthropic`, edited)).status).toBe(404)
+      expect((yield* send("DELETE", `${custom}/anthropic`)).status).toBe(404)
+      expect((yield* send("DELETE", `${custom}/acme`)).status).toBe(204)
+      expect(yield* written).toEqual({
+        shell: "bash",
+        providers: { anthropic: { settings: { timeout: 1000 } } },
+        experimental: { provider_proxies: { anthropic: "http://127.0.0.1:8081" } },
+      })
+      expect((yield* send("GET", "/api/credential")).body.data).toEqual([])
+      expect((yield* send("PUT", `${proxy}/anthropic`, { proxy: null })).status).toBe(204)
+      expect(yield* written).not.toHaveProperty("experimental")
+    }),
+  15_000,
+)
+
+// Starts a live server and a proxy that answers for a host nothing else can reach.
+it.live(
+  "sends a provider's model list and prompts through its own proxy",
+  () =>
+    Effect.gen(function* () {
+      const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-provider-proxy-")))
+      const seen: string[] = []
+      const gateway = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            fetch: (request) => {
+              const url = new URL(request.url)
+              seen.push(`${url.host}${url.pathname}`)
+              if (url.pathname.endsWith("/models")) return Response.json({ data: [{ id: "auto-coder" }] })
+              const chunk = { choices: [{ delta: { role: "assistant", content: "Proxied." }, finish_reason: "stop" }] }
+              return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+                headers: { "content-type": "text/event-stream" },
+              })
+            },
+          }),
+        ),
+        (running) => Effect.sync(() => running.stop(true)),
+      )
+      yield* Effect.promise(() =>
+        fs.writeFile(
+          path.join(tmp.path, "opencode.jsonc"),
+          JSON.stringify({
+            providers: {
+              hidden: {
+                name: "Hidden",
+                package: "@opencode/ai/providers/openai-compatible",
+                settings: { baseURL: "http://gateway.invalid/v1", apiKey: "sk-hidden" },
+                discovery: { format: "openai" },
+              },
+            },
+            experimental: { provider_proxies: { hidden: `http://127.0.0.1:${gateway.port}` } },
+          }),
+        ),
+      )
+      const server = yield* startServer(tmp.path)
+      const client = OpenCode.make({ baseUrl: server.base, headers: server.headers })
+      yield* eventually(
+        Effect.promise(() => client.model.list({ location: { directory: tmp.path } })),
+        (models) => JSON.stringify(models).includes("auto-coder"),
+      )
+      const session = yield* Effect.promise(() =>
+        client.session.create({
+          location: { directory: tmp.path },
+          model: { providerID: "hidden", id: "auto-coder" },
+        }),
+      )
+      yield* Effect.promise(() => client.session.prompt({ sessionID: session.id, text: "hello" }))
+      yield* eventually(
+        Effect.promise(() => client.message.list({ sessionID: session.id })),
+        (messages) => JSON.stringify(messages).includes("Proxied."),
+      )
+      expect(seen).toContain("gateway.invalid/v1/models")
+      expect(seen).toContain("gateway.invalid/v1/chat/completions")
     }),
   15_000,
 )

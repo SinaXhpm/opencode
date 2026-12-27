@@ -19,7 +19,9 @@ export const refuseNetwork = (violations: string[]): typeof fetch =>
   Object.assign(
     (input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
-      if (loopback.has(new URL(url).hostname)) return fetch(input, init)
+      // A request sent through a proxy only connects to the proxy.
+      const target = init && "proxy" in init && typeof init.proxy === "string" ? init.proxy : url
+      if (loopback.has(new URL(target).hostname)) return fetch(input, init)
       const method = init?.method ?? (input instanceof Request ? input.method : "GET")
       const message = `test attempted network request: ${method} ${url} — provide an explicit HttpClient or disable the fetch`
       violations.push(message)

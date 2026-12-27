@@ -9,6 +9,7 @@ import { Credential } from "../../credential.js"
 import { Flag } from "../../flag.js"
 import { IntegrationConnection } from "../../integration/connection.js"
 import { Provider } from "../../provider.js"
+import { ProviderProxy } from "../../provider-proxy.js"
 import { ModelsDev } from "../../models-dev.js"
 import { SharedCache } from "../../shared-cache.js"
 import { activeCredential, storedCredential } from "./credential-settings.js"
@@ -89,6 +90,7 @@ export const live = Effect.fnUntraced(function* (
   const cache = yield* SharedCache.Service
   const credentials = yield* Credential.Service
   const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+  const providerProxy = yield* ProviderProxy.finder
   return yield* ProviderRefresh.start({
     integrationID: "openai",
     initial: undefined as Readonly<Record<string, readonly string[]>> | undefined,
@@ -101,6 +103,8 @@ export const live = Effect.fnUntraced(function* (
         return { connection: stored.connection, value: undefined, poll: false }
       const { connection, credential } = yield* activeCredential(ctx, "openai")
       if (!connection || credential?.type !== "oauth") return { connection, value: undefined }
+      const own = connection.type === "credential" ? connection.experimental?.proxy : undefined
+      const proxy = own ?? (yield* providerProxy("openai"))
       const value = yield* cache
         .get({
           key: `openai-subscription-models:${credential.methodID}:${IntegrationConnection.key(connection)}`,
@@ -120,10 +124,7 @@ export const live = Effect.fnUntraced(function* (
               }),
               Effect.timeout("15 seconds"),
               // The account's own list, so it goes the way its requests do.
-              Effect.provideService(
-                Credential.CurrentProxy,
-                connection.type === "credential" ? connection.experimental?.proxy : undefined,
-              ),
+              Effect.provideService(Credential.CurrentProxy, proxy),
             ),
         })
         .pipe(Effect.orElseSucceed(() => undefined))

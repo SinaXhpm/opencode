@@ -146,6 +146,16 @@ import type {
   ProviderGetOutput,
   ExperimentalProviderCustomCreateInput,
   ExperimentalProviderCustomCreateOutput,
+  ExperimentalProviderCustomListInput,
+  ExperimentalProviderCustomListOutput,
+  ExperimentalProviderCustomUpdateInput,
+  ExperimentalProviderCustomUpdateOutput,
+  ExperimentalProviderCustomRemoveInput,
+  ExperimentalProviderCustomRemoveOutput,
+  ExperimentalProviderProxyListInput,
+  ExperimentalProviderProxyListOutput,
+  ExperimentalProviderProxyUpdateInput,
+  ExperimentalProviderProxyUpdateOutput,
   IntegrationListInput,
   IntegrationListOutput,
   IntegrationGetInput,
@@ -1234,8 +1244,69 @@ const EndpointExperimentalProviderCustomCreate =
       }).pipe(Effect.mapError(mapClientError)),
     )
 
+const EndpointExperimentalProviderCustomList =
+  (raw: RawClient["server.provider"]) => (input?: ExperimentalProviderCustomListInput) =>
+    preserveEffect<ExperimentalProviderCustomListOutput>()(
+      raw["provider.custom.list"]({ query: { location: input?.["location"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalProviderCustomUpdate =
+  (raw: RawClient["server.provider"]) => (input: ExperimentalProviderCustomUpdateInput) =>
+    preserveEffect<ExperimentalProviderCustomUpdateOutput>()(
+      raw["provider.custom.update"]({
+        params: { providerID: input["providerID"] },
+        query: { location: input["location"] },
+        payload: {
+          name: input["name"],
+          package: input["package"],
+          baseURL: input["baseURL"],
+          apiKey: input["apiKey"],
+          headers: input["headers"],
+          discovery: input["discovery"],
+          models: input["models"],
+        },
+      }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalProviderCustomRemove =
+  (raw: RawClient["server.provider"]) => (input: ExperimentalProviderCustomRemoveInput) =>
+    preserveEffect<ExperimentalProviderCustomRemoveOutput>()(
+      raw["provider.custom.remove"]({
+        params: { providerID: input["providerID"] },
+        query: { location: input["location"] },
+      }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalProviderProxyList =
+  (raw: RawClient["server.provider"]) => (input?: ExperimentalProviderProxyListInput) =>
+    preserveEffect<ExperimentalProviderProxyListOutput>()(
+      raw["provider.proxy.list"]({ query: { location: input?.["location"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalProviderProxyUpdate =
+  (raw: RawClient["server.provider"]) => (input: ExperimentalProviderProxyUpdateInput) =>
+    preserveEffect<ExperimentalProviderProxyUpdateOutput>()(
+      raw["provider.proxy.update"]({
+        params: { providerID: input["providerID"] },
+        query: { location: input["location"] },
+        payload: { proxy: input["proxy"] },
+      }).pipe(Effect.mapError(mapClientError)),
+    )
+
 const adaptGroupExperimentalProvider = (raw: RawClient["server.provider"]) => ({
-  custom: { create: EndpointExperimentalProviderCustomCreate(raw) },
+  custom: {
+    create: EndpointExperimentalProviderCustomCreate(raw),
+    list: EndpointExperimentalProviderCustomList(raw),
+    update: EndpointExperimentalProviderCustomUpdate(raw),
+    remove: EndpointExperimentalProviderCustomRemove(raw),
+  },
+  proxy: { list: EndpointExperimentalProviderProxyList(raw), update: EndpointExperimentalProviderProxyUpdate(raw) },
 })
 
 const EndpointIntegrationList = (raw: RawClient["server.integration"]) => (input?: IntegrationListInput) =>

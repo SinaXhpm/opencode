@@ -93,6 +93,11 @@ export const proxyIntegrations: ReadonlySet<string> = new Set(["openai", "anthro
 export function proxyError(integrationID: string, proxy: string) {
   if (!proxyIntegrations.has(integrationID))
     return `${integrationID} sends some of an account's requests outside its proxy, so its accounts can't use one`
+  return proxyURLError(proxy)
+}
+
+/** Why `proxy` isn't an address the server's HTTP stack can send through, if it isn't. */
+export function proxyURLError(proxy: string) {
   const url = URL.parse(proxy)
   if (!url) return `Not a proxy URL: ${proxy}`
   if (url.protocol !== "http:" && url.protocol !== "https:")
@@ -264,9 +269,11 @@ const layer = Layer.effect(
             }
             // The renewal runs under the credential's own proxy, not the context of whichever caller started it:
             // every caller joins this one, so a caller without the account's proxy would otherwise send it direct.
+            // Without one it keeps the caller's, which is the provider's.
+            const proxy = current.proxy ?? (yield* CurrentProxy)
             const value = yield* input
               .refresh(current.value)
-              .pipe(Effect.provideService(CurrentProxy, current.proxy), Effect.timeout("30 seconds"))
+              .pipe(Effect.provideService(CurrentProxy, proxy), Effect.timeout("30 seconds"))
             const latest = yield* service.get(id)
             if (latest?.value.type !== "oauth") return undefined
             if (latest.value.access !== current.value.access || latest.value.refresh !== current.value.refresh) {
@@ -410,6 +417,18 @@ const layer = Layer.effect(
         if ((updates.label !== undefined && updates.label !== credential.label) || proxyChanged)
           yield* bus.publish(
             Event.Updated,
+            { integrationID: credential.integrationID, credentialID: id },
+            { global: true },
+          )
+        // A new API key can reach other models or another workspace, so what loaded with the old one loads again, as
+        // it does for another account. A renewed sign-in is the same account and changes nothing.
+        if (
+          updates.value?.type === "key" &&
+          (credential.value.type !== "key" || credential.value.key !== updates.value.key) &&
+          (yield* rows(eq(CredentialTable.integration_id, credential.integrationID))).at(-1)?.id === id
+        )
+          yield* bus.publish(
+            Event.Switched,
             { integrationID: credential.integrationID, credentialID: id },
             { global: true },
           )

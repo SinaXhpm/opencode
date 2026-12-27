@@ -12,6 +12,7 @@ import { Model } from "../../model.js"
 import { Agent } from "../../agent.js"
 import { define } from "@opencode/plugin/effect/plugin"
 import { Provider } from "../../provider.js"
+import { ProviderProxy } from "../../provider-proxy.js"
 import { SessionAffinity } from "../../session/affinity.js"
 import type { Session } from "@opencode/schema/session"
 import { SharedCache } from "../../shared-cache.js"
@@ -172,6 +173,15 @@ export const GithubCopilotPlugin = define({
     const cache = yield* SharedCache.Service
     const http = yield* HttpClient.HttpClient
     const outbound = yield* FetchHttpClient.Fetch
+    const providerProxy = yield* ProviderProxy.finder
+    // The proxy a request for an account goes through: its own, else Copilot's. Copilot's own requests run in plugin
+    // hooks and refreshes, outside any model call, so each provides it.
+    const accountProxy = (
+      connection: { readonly type: string; readonly experimental?: { readonly proxy?: string } } | undefined,
+    ) =>
+      connection?.type === "credential" && connection.experimental?.proxy !== undefined
+        ? Effect.succeed(connection.experimental.proxy)
+        : providerProxy("github-copilot")
     // Each Session keeps the model Copilot's Auto router picked until its token nears expiry, the Session is compacted,
     // its Auto tier changes or the account changes. The token unlocks the pick and its Auto discount; Copilot rejects it
     // for any other model.
@@ -197,8 +207,9 @@ export const GithubCopilotPlugin = define({
         const token = copilotToken(credential)
         if (!connection || !token) return { connection, value: {}, poll: false }
         // Each lookup sends the account's token, so it goes through the account's proxy, whichever fiber runs it.
+        const proxy = yield* accountProxy(connection)
         const viaAccount = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-          effect.pipe(Effect.provideService(Credential.CurrentProxy, accountProxy(connection)))
+          effect.pipe(Effect.provideService(Credential.CurrentProxy, proxy))
         const metadata = credential?.type === "oauth" ? credential.metadata : undefined
         // The account's API endpoint changes with its plan, so read it again on every refresh; the one stored at
         // login is the fallback.
@@ -391,7 +402,7 @@ export const GithubCopilotPlugin = define({
     const currentAccount = Effect.fnUntraced(function* (connection: typeof discovered.current.connection) {
       const active = yield* ctx.integration.connection.active("github-copilot")
       if (!active || IntegrationConnection.key(active) !== IntegrationConnection.key(connection)) return undefined
-      return { proxy: accountProxy(active) }
+      return { proxy: yield* accountProxy(active) }
     })
     const route = Effect.fn("GithubCopilotPlugin.route")(function* (
       sessionID: Session.ID,
@@ -602,13 +613,6 @@ function headers(app: App.Info) {
   }
 }
 
-// The proxy of the account a request is for. Copilot's own requests run in plugin hooks and refreshes, outside any
-// model call, so each provides it.
-function accountProxy(
-  connection: { readonly type: string; readonly experimental?: { readonly proxy?: string } } | undefined,
-) {
-  return connection?.type === "credential" ? connection.experimental?.proxy : undefined
-}
 
 function request(url: string, init: RequestInit) {
   return Effect.gen(function* () {

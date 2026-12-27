@@ -3,6 +3,7 @@ import { Context, Deferred, Effect, Fiber, Layer } from "effect"
 import { TestClock } from "effect/testing"
 import { Node } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
+import { Config } from "@opencode/core/config"
 import { Credential } from "@opencode/core/credential"
 import { Integration } from "@opencode/core/integration"
 import { testEffect } from "./lib/effect"
@@ -12,6 +13,7 @@ const it = testEffect(Layer.empty)
 const locations = Effect.gen(function* () {
   const layer = LayerNode.compile(LayerNode.group([Integration.node, Credential.node]), {
     shared: Node.tags.values.global,
+    replacements: [Config.node.replace(Config.testLayer())],
   })
   const memo = yield* Layer.makeMemoMap
   const scope = yield* Effect.scope

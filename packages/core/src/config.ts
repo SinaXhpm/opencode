@@ -7,7 +7,7 @@ import { isRecord } from "@opencode/util/record"
 import { applyEdits, modify, type ParseError, parse } from "jsonc-parser"
 import { Context, Effect, FiberHandle, FiberMap, Layer, Option, PubSub, Ref, Schema, Semaphore, Stream } from "effect"
 import { Directory, Document, Info, type Patch, type Entry, Event } from "@opencode/schema/config"
-import type { ConfigProvider } from "@opencode/schema/config/provider"
+import { ConfigProvider } from "@opencode/schema/config/provider"
 import { App } from "./app.js"
 import { Credential } from "./credential.js"
 import { FlagResolve } from "./flag/resolve.js"
@@ -32,6 +32,8 @@ import { ConfigHost } from "#config-host"
 
 const decodeOptions = { errors: "all", onExcessProperty: "ignore" } as const
 const decodeInfo = Schema.decodeUnknownOption(Info, decodeOptions)
+const decodeWrittenProvider = Schema.decodeUnknownOption(ConfigProvider.Info, decodeOptions)
+const isWrittenProvider = (info: unknown): info is EncodedProvider => Option.isSome(decodeWrittenProvider(info))
 
 export function latest<K extends keyof Info>(entries: readonly Entry[], key: K): Info[K] | undefined {
   return entries.findLast((entry): entry is Document => entry.type === "document" && entry.info[key] !== undefined)
@@ -50,6 +52,8 @@ export function parseInline(text: string): Option.Option<Document> {
 
 export type IntegrationResult = ConfigIntegration.IntegrationResult
 
+export type EncodedProvider = typeof ConfigProvider.Info.Encoded
+
 export interface Interface {
   /** Returns location config documents and discovery sources from lowest to highest priority. */
   readonly entries: () => Effect.Effect<Entry[]>
@@ -66,14 +70,19 @@ export interface Interface {
   readonly changes: () => Stream.Stream<Watcher.Update>
   /** Updates supported global config fields while preserving unrelated JSONC content. */
   readonly update?: (patch: Patch) => Effect.Effect<void, FSUtil.Error>
+  /** The providers of the highest-precedence global config document as written, `{env:...}` and all. */
+  readonly globalProviders?: () => Effect.Effect<Readonly<Record<string, EncodedProvider>>, FSUtil.Error>
   /**
    * Writes one provider into the highest-precedence global config document while preserving unrelated JSONC content.
-   * Config has reloaded when it returns.
+   * `edit` gets the one there and returns its replacement, or undefined to remove it. Config has reloaded when it
+   * returns.
    */
   readonly provider?: (
     providerID: string,
-    provider: typeof ConfigProvider.Info.Encoded,
+    edit: (current: EncodedProvider | undefined) => EncodedProvider | undefined,
   ) => Effect.Effect<void, FSUtil.Error>
+  /** Sets one provider's `experimental.provider_proxies` entry in the same document, or removes it with undefined. */
+  readonly providerProxy?: (providerID: string, proxy: string | undefined) => Effect.Effect<void, FSUtil.Error>
   /**
    * Replaces, or clears with `undefined`, the document an integration connection contributes. It loads right after
    * managed policies: its settings layer below remote, user, and project config, while its policies outrank theirs.
@@ -572,13 +581,16 @@ export const layer = (options?: Options) =>
       yield* syncWellknownPoll
       yield* reloadLock.withPermit(reconcile(sources))
 
+      const readGlobal = Effect.fnUntraced(function* () {
+        const directory = initial.global ?? AbsolutePath.make(globalService.config)
+        const candidates = ConfigDiscovery.names.map((name) => path.join(directory, name))
+        const filepath = (yield* Effect.filter(candidates, fs.isFile)).at(-1) ?? path.join(directory, "opencode.jsonc")
+        return { filepath, text: (yield* fs.readFileStringSafe(filepath)) ?? "{}\n" }
+      })
+
       const writeGlobal = Effect.fn("Config.writeGlobal")(
         function* (edit: (text: string) => string) {
-          const directory = initial.global ?? AbsolutePath.make(globalService.config)
-          const candidates = ConfigDiscovery.names.map((name) => path.join(directory, name))
-          const filepath =
-            (yield* Effect.filter(candidates, fs.isFile)).at(-1) ?? path.join(directory, "opencode.jsonc")
-          const text = (yield* fs.readFileStringSafe(filepath)) ?? "{}\n"
+          const { filepath, text } = yield* readGlobal()
           const updated = yield* Effect.try({
             try: () => edit(text),
             catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
@@ -594,13 +606,25 @@ export const layer = (options?: Options) =>
 
       const update = Effect.fn("Config.update")((patch: Patch) => writeGlobal((text) => applyPatch(text, patch)))
 
-      const provider = Effect.fn("Config.provider")((providerID: string, info: typeof ConfigProvider.Info.Encoded) =>
+      const globalProviders = Effect.fn("Config.globalProviders")(function* () {
+        return writtenProviders((yield* readGlobal()).text)
+      })
+
+      const provider = Effect.fn("Config.provider")(
+        (providerID: string, edit: (current: EncodedProvider | undefined) => EncodedProvider | undefined) =>
+          writeGlobal((text) => {
+            requireParsable(text)
+            const next = edit(writtenProviders(text)[providerID])
+            const updated = editConfigJson(text, ["providers", providerID], next)
+            return next === undefined ? pruneEmptyObjectPath(updated, ["providers", providerID]) : updated
+          }),
+      )
+
+      const providerProxy = Effect.fn("Config.providerProxy")((providerID: string, proxy: string | undefined) =>
         writeGlobal((text) => {
-          const errors: ParseError[] = []
-          parse(text, errors, { allowTrailingComma: true, allowEmptyContent: true })
-          // A malformed document is rejected as a whole, so a provider written into it would never load.
-          if (errors.length) throw new Error("the global config has a syntax error, fix it and try again")
-          return editConfigJson(text, ["providers", providerID], info)
+          requireParsable(text)
+          const updated = editConfigJson(text, ["experimental", "provider_proxies", providerID], proxy)
+          return proxy === undefined ? pruneEmptyObjectPath(updated, ["experimental", "provider_proxies"]) : updated
         }),
       )
 
@@ -615,7 +639,9 @@ export const layer = (options?: Options) =>
           }),
         changes: () => Stream.fromPubSub(updates),
         update,
+        globalProviders,
         provider,
+        providerProxy,
         integration: Effect.fn("Config.integration")(
           function* (integrationID, document) {
             if (!isDeepStrictEqual(integrations.get(integrationID), document)) {
@@ -666,6 +692,21 @@ export function configured(options?: Options) {
 }
 
 export const node = configured()
+
+// A malformed document is rejected as a whole, so anything written into it would never load.
+function requireParsable(text: string) {
+  const errors: ParseError[] = []
+  parse(text, errors, { allowTrailingComma: true, allowEmptyContent: true })
+  if (errors.length) throw new Error("the global config has a syntax error, fix it and try again")
+}
+
+function writtenProviders(text: string): Record<string, EncodedProvider> {
+  const parsed: unknown = parse(text, [], { allowTrailingComma: true, allowEmptyContent: true })
+  if (!isRecord(parsed) || !isRecord(parsed.providers)) return {}
+  return Object.fromEntries(
+    Object.entries(parsed.providers).flatMap(([id, info]) => (isWrittenProvider(info) ? [[id, info]] : [])),
+  )
+}
 
 function applyPatch(text: string, patch: Patch) {
   const withShell = patch.shell !== undefined ? editConfigJson(text, ["shell"], patch.shell ?? undefined) : text

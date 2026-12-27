@@ -1,6 +1,6 @@
 export * as Provider from "./provider.js"
 
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Struct } from "effect"
 import { Integration } from "./integration.js"
 import { ProviderCompatibility } from "./model-compatibility.js"
 import { optional, statics } from "./schema.js"
@@ -182,3 +182,11 @@ export const Custom = Schema.Struct({
   discovery: CustomDiscovery.pipe(optional),
   models: Schema.Array(CustomModel).pipe(optional),
 }).annotate({ identifier: "Provider.Custom" })
+
+/** A custom provider as the global config has it. Its key is a credential, so it isn't part of this. */
+export interface CustomInfo extends Schema.Schema.Type<typeof CustomInfo> {}
+export const CustomInfo = Custom.mapFields(Struct.omit(["apiKey"])).annotate({ identifier: "Provider.CustomInfo" })
+
+/** What replaces a custom provider's settings; without `apiKey` it keeps the key it has. */
+export interface CustomUpdate extends Schema.Schema.Type<typeof CustomUpdate> {}
+export const CustomUpdate = Custom.mapFields(Struct.omit(["id"])).annotate({ identifier: "Provider.CustomUpdate" })
