@@ -20,6 +20,7 @@ mod rows;
 pub use rows::*;
 pub mod preferences;
 pub mod prefs;
+pub mod proxy;
 pub mod search;
 pub mod shell;
 pub mod stored;
@@ -188,6 +189,9 @@ pub struct Settings {
     pub file_links: FileLinks,
     /// Experimental › New navigation (`settings.v3` -> `navigation`, `opencode#67793`).
     pub new_navigation: new_navigation::NavigationSettings,
+    /// Network › Proxy: the address, and whether the app's own requests and the processes it
+    /// spawns go through it.
+    pub proxy: proxy::ProxySettings,
 }
 
 impl Default for Settings {
@@ -257,6 +261,7 @@ impl Default for Settings {
             scroll_to_bottom_on_submit: true,
             file_links: FileLinks::default(),
             new_navigation: new_navigation::NavigationSettings::default(),
+            proxy: proxy::ProxySettings::default(),
         }
     }
 }
@@ -336,6 +341,7 @@ impl Settings {
         m.insert("scrollToBottomOnSubmit".into(), json!(self.scroll_to_bottom_on_submit));
         m.insert("fileLinks".into(), json!(self.file_links.name()));
         m.insert("newNavigation".into(), self.new_navigation.to_json());
+        m.insert("proxy".into(), self.proxy.to_json());
         Value::Object(m)
     }
 
@@ -428,6 +434,7 @@ impl Settings {
             scroll_to_bottom_on_submit: v["scrollToBottomOnSubmit"].as_bool().unwrap_or(d.scroll_to_bottom_on_submit),
             file_links: FileLinks::parse(v["fileLinks"].as_str()),
             new_navigation: new_navigation::NavigationSettings::from_json(&v["newNavigation"]),
+            proxy: proxy::ProxySettings::from_json(&v["proxy"]),
         }
     }
 

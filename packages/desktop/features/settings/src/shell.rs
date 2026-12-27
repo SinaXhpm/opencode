@@ -67,7 +67,11 @@ pub fn groups(s: &dyn SettingsHost) -> Vec<Vec<Page>> {
 
 /// Like [`groups`], reusing a pre-fetched `plugin_pages` slice.
 pub(crate) fn groups_with(s: &dyn SettingsHost, plugin_pages: &[PluginPageMeta]) -> Vec<Vec<Page>> {
-    let client = vec![Page::General, Page::Appearance, Page::Notifications, Page::Shortcuts];
+    let mut client = vec![Page::General, Page::Appearance, Page::Notifications, Page::Shortcuts];
+    // The browser owns its own proxy; nothing the page sets would reach a request there.
+    if cfg!(not(target_arch = "wasm32")) {
+        client.push(Page::Network);
+    }
     let mut server = vec![Page::Providers, Page::Models];
     if is_builtin_page_visible(s, &Page::Roles) {
         server.push(Page::Roles);
@@ -103,6 +107,7 @@ fn is_builtin_page_visible(s: &dyn SettingsHost, page: &Page) -> bool {
         | Page::Servers
         | Page::Experimental
         | Page::About => true,
+        Page::Network => cfg!(not(target_arch = "wasm32")),
         Page::Roles => s.settings().model_roles(),
         Page::Plugin(..) | Page::Project(..) => false,
     }
