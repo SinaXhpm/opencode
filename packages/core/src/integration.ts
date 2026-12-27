@@ -26,6 +26,7 @@ import { Config } from "./config.js"
 import { ProviderProxy } from "./provider-proxy.js"
 import { providerAccess } from "./integration/access.js"
 import { IntegrationConnection } from "./integration/connection.js"
+import { IntegrationPin } from "./integration/pin.js"
 import { AppProcess } from "@opencode/util/process"
 import { ChildProcess } from "effect/process"
 import { Form } from "./form.js"
@@ -205,6 +206,14 @@ export interface Interface extends State.Transformable<Editor> {
   readonly connection: {
     /** Returns the active connection for one integration. */
     readonly active: (id: ID) => Effect.Effect<IntegrationConnection.Info | undefined>
+    /**
+     * One integration's connection to a specific saved credential, or undefined when it has no such credential. Fails
+     * with `IntegrationPin.Refused` when the integration can't run a session on an account other than its active one.
+     */
+    readonly pinned: (
+      id: ID,
+      credentialID: Credential.ID,
+    ) => Effect.Effect<IntegrationConnection.Info | undefined, AuthorizationError>
     /** Resolves a connection into credential material or an external credential-source reference. */
     readonly resolve: (
       connection: IntegrationConnection.Info,
@@ -859,6 +868,23 @@ const layer = Layer.effect(
           const saved = yield* savedFor(id, entry)
           return resolveConnections(entry, saved.own, saved.shared)[0]
         }),
+        pinned: Effect.fn("Integration.connection.pinned")(function* (id, credentialID) {
+          const entry = state.get().integrations.get(id)
+          const saved = yield* savedFor(id, entry)
+          const connections = resolveConnections(entry, saved.own, saved.shared)
+          const pinned = connections.find(
+            (connection) => connection.type === "credential" && connection.id === credentialID,
+          )
+          const valueOf = (connection?: IntegrationConnection.Info) =>
+            [...saved.own, ...saved.shared.flatMap((group) => group.saved)].find(
+              (item) => connection?.type === "credential" && item.id === connection.id,
+            )?.value
+          const value = valueOf(pinned)
+          if (!value) return undefined
+          const refused = IntegrationPin.refusal(id, value, valueOf(connections[0]))
+          if (refused) return yield* new AuthorizationError({ cause: new IntegrationPin.Refused(refused) })
+          return pinned
+        }),
         resolve: Effect.fn("Integration.connection.resolve")(function* (connection) {
           if (connection.type === "env") {
             const key = process.env[connection.name]
@@ -873,7 +899,8 @@ const layer = Layer.effect(
           return yield* authorize(credentials.refresh(credential.id, { stale: Credential.expiring, refresh })).pipe(
             Effect.provideService(
               Credential.CurrentProxy,
-              yield* routeOf(credential.integrationID, credential.proxy),
+              // The caller's is its session's. The account's own goes first: every session on it shares the renewal.
+              yield* routeOf(credential.integrationID, credential.proxy ?? (yield* Credential.CurrentProxy)),
             ),
           )
         }),

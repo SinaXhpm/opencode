@@ -16,6 +16,7 @@ import type { PluginInternal } from "../internal.js"
 import { configuredSettings } from "./configured.js"
 import { storedCredential } from "./credential-settings.js"
 import { OpenAISubscriptionModels } from "./openai-subscription-models.js"
+import { PinnedAccount } from "./pinned-account.js"
 import { ProviderRefresh } from "./refresh.js"
 
 const clientID = "app_EMoamEEZ73f0CkXaXp7hrann"
@@ -29,7 +30,6 @@ export const CallbackBindRetryDelay = Context.Reference<number>("@opencode/OpenA
   defaultValue: () => callbackBindRetryDelay,
 })
 const pollingSafetyMargin = 3000
-const codexBaseURL = "https://chatgpt.com/backend-api/codex"
 const browserMethodID = Integration.MethodID.make("chatgpt-browser")
 const headlessMethodID = Integration.MethodID.make("chatgpt-headless")
 // Used when the catalog has no Codex list: Codex rejects gpt-5.5 and older models, including gpt-5.3-codex-spark,
@@ -253,11 +253,7 @@ export const OpenAIPlugin = define({
     const load = Effect.fn("OpenAIPlugin.load")(function* () {
       const { credential } = yield* storedCredential(ctx, "openai")
       const previous = chatgpt
-      chatgpt =
-        credential?.type === "oauth" &&
-        (credential.methodID === browserMethodID || credential.methodID === headlessMethodID)
-          ? credential
-          : undefined
+      chatgpt = PinnedAccount.isCodex(credential) ? credential : undefined
       return (
         (previous === undefined) !== (chatgpt === undefined) ||
         previous?.metadata?.accountID !== chatgpt?.metadata?.accountID
@@ -276,20 +272,15 @@ export const OpenAIPlugin = define({
     yield* ctx.provider.transform((providers) => {
       const item = providers.get(Provider.ID.openai)
       if (!item) return
-      const account = chatgpt?.metadata?.accountID
       providers.update(item.provider.id, (provider) => {
         provider.settings = Provider.mergeOverlay(provider.settings, {
           transport: provider.settings?.transport ?? "websocket",
-          ...(chatgpt ? { baseURL: codexBaseURL } : {}),
+          ...(chatgpt ? { baseURL: PinnedAccount.codexBaseURL } : {}),
           // The ChatGPT backend rejects uncompressed bodies over ~1 MiB and decodes zstd.
           ...(chatgpt && configured?.baseURL === undefined ? { encoding: provider.settings?.encoding ?? "zstd" } : {}),
         })
         if (!chatgpt) return
-        provider.headers = Provider.mergeHeaders(provider.headers, {
-          originator: "opencode",
-          "x-codex-beta-features": "remote_compaction_v2",
-          ...(typeof account === "string" ? { "chatgpt-account-id": account } : {}),
-        })
+        provider.headers = Provider.mergeHeaders(provider.headers, PinnedAccount.codexHeaders(chatgpt))
       })
     })
     yield* ctx.model.transform((models) => {
@@ -333,9 +324,9 @@ export const OpenAIPlugin = define({
       "model.request",
       (evt) =>
         Effect.gen(function* () {
-          if (!chatgpt) return
+          if (!(yield* PinnedAccount.forHook(chatgpt, PinnedAccount.isCodex))) return
           if (evt.baseURL && URL.canParse(evt.baseURL) && new URL(evt.baseURL).origin === "https://api.openai.com")
-            evt.baseURL = codexBaseURL
+            evt.baseURL = PinnedAccount.codexBaseURL
           const session = yield* ctx.session
             .get({ sessionID: evt.sessionID })
             .pipe(Effect.orElseSucceed(() => undefined))

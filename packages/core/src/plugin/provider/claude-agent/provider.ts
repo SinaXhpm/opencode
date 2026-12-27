@@ -6,6 +6,7 @@ import { Effect, Option, Schema, Stream } from "effect"
 import { Model } from "../../../model.js"
 import { Provider } from "../../../provider.js"
 import type { ProviderProxy } from "../../../provider-proxy.js"
+import { SessionAccount } from "../../../session/account.js"
 import type { ClaudeIO } from "./claude/io.js"
 import type { ClaudeProbe } from "./claude/probe.js"
 import { ClaudeQueryOptions } from "./claude/query-options.js"
@@ -121,8 +122,10 @@ export const connection = Effect.fn("ClaudeProvider.connection")(function* (ctx:
   const info = provider.value.data
   // The login check and model list run as the active account, so through its proxy, else the provider's, as its chats do.
   const active = yield* ctx.integration.connection.active(ID)
+  // A web search runs inside a session, whose own proxy comes first.
+  const session = yield* SessionAccount.Current
   const own = active?.type === "credential" ? active.experimental?.proxy : undefined
-  const proxy = own ?? (yield* findProxy(ID))
+  const proxy = session?.proxy ?? own ?? (yield* findProxy(ID))
   return ClaudeQueryOptions.connectionEnv({
     settings: proxy === undefined ? info.settings : { ...info.settings, proxy },
     headers: info.headers,

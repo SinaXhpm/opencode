@@ -10,6 +10,7 @@ import { DatabaseBatch } from "../database/batch.js"
 import { Bus } from "../bus.js"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import { Model } from "@opencode/schema/model"
+import { SessionAccount } from "./account.js"
 import { SessionCwdStore } from "./cwd-store.js"
 import { SessionEvent } from "./event.js"
 import { SessionMessage } from "./message.js"
@@ -17,7 +18,14 @@ import { SessionMessageUpdater } from "./message-updater.js"
 import { SessionInbox } from "./inbox.js"
 import { InstructionState } from "./instruction-state.js"
 import { SessionBlob } from "./blob.js"
-import { SessionInboxTable, SessionMessageTable, SessionPartTable, SessionTable, type SessionPartData } from "./sql.js"
+import {
+  SessionInboxTable,
+  SessionMessageTable,
+  SessionPartTable,
+  SessionProxyTable,
+  SessionTable,
+  type SessionPartData,
+} from "./sql.js"
 import { SessionStored } from "./stored.js"
 import { InstructionEntry } from "./instruction-entry.js"
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core/query-builders/update"
@@ -180,6 +188,8 @@ const projectFork = Effect.fn("SessionProjector.projectFork")(function* (
     .get()
     .pipe(Effect.orDie)
   const copiedSeq = copied?.seq
+  // A fork has no parent to inherit from, so it takes the account and proxy the original runs on, inherited or not.
+  const account = yield* SessionAccount.stored(db, event.data.parentID)
 
   const stored = yield* db
     .insert(SessionTable)
@@ -196,6 +206,7 @@ const projectFork = Effect.fn("SessionProjector.projectFork")(function* (
       title: forkTitle(parent.title ?? undefined),
       agent: parent.agent,
       model: parent.model,
+      credentials: Object.keys(account.credentials).length > 0 ? account.credentials : null,
       metadata: parent.metadata,
       permission: parent.permission,
       version: parent.version,
@@ -213,6 +224,13 @@ const projectFork = Effect.fn("SessionProjector.projectFork")(function* (
     .get()
     .pipe(Effect.orDie)
   if (!stored) return yield* Effect.die(new SessionAlreadyProjected())
+
+  if (account.proxy)
+    yield* db
+      .insert(SessionProxyTable)
+      .values({ session_id: event.data.sessionID, proxy: account.proxy.value })
+      .run()
+      .pipe(Effect.orDie)
 
   if (event.data.instructionEntries)
     yield* InstructionEntry.initialize(db, event.data.sessionID, event.data.instructionEntries, event.created)
@@ -1066,6 +1084,23 @@ function projectSession(
       return Effect.gen(function* () {
         yield* run(db, event)
         yield* setSession(db, event.data.sessionID, { model: event.data.model, time_updated: event.created })
+      })
+    // Pinning one integration leaves the other integrations' pins alone, so the map is merged rather than replaced.
+    case SessionEvent.CredentialSelected.type:
+      return Effect.gen(function* () {
+        const row = yield* db
+          .select({ credentials: SessionTable.credentials })
+          .from(SessionTable)
+          .where(eq(SessionTable.id, event.data.sessionID))
+          .get()
+          .pipe(Effect.orDie)
+        const credentials = { ...row?.credentials }
+        if (event.data.credentialID === null) delete credentials[event.data.integrationID]
+        else credentials[event.data.integrationID] = event.data.credentialID
+        yield* setSession(db, event.data.sessionID, {
+          credentials: Object.keys(credentials).length > 0 ? credentials : null,
+          time_updated: event.created,
+        })
       })
     case SessionEvent.Renamed.type:
       return setSession(db, event.data.sessionID, { title: event.data.title, time_updated: event.created })

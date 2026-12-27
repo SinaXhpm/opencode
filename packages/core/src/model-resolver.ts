@@ -21,12 +21,15 @@ import { Config } from "./config.js"
 import { Credential } from "./credential.js"
 import { Identity } from "./identity.js"
 import { Integration } from "./integration.js"
+import { IntegrationPin } from "./integration/pin.js"
 import { Capabilities, Compatibility, ID, Info, Model, Ref, VariantID } from "./model.js"
 import type { RuntimeInfo } from "./model.js"
 import { Npm } from "@opencode/util/npm"
 import { isRecord } from "@opencode/util/record"
+import { PinnedAccount } from "./plugin/provider/pinned-account.js"
 import { Provider } from "./provider.js"
 import { ProviderProxy } from "./provider-proxy.js"
+import { SessionAccount } from "./session/account.js"
 import { acceptsLiteLLMToken, isLiteLLMProvider } from "./oauth/litellm.js"
 import { inheritedSettings, transcriptionEntrypoints } from "./model/inherit.js"
 import { ProviderPackages } from "./provider-packages.js"
@@ -149,6 +152,8 @@ export interface Resolved {
   readonly chunkTimeout?: number | false
   /** An AI SDK provider's own `fetch`, which each request on the model sends through as its `http.fetch`. */
   readonly fetch?: typeof globalThis.fetch
+  /** The session's own account and proxy this resolved with, for the hooks and tools of its requests to follow. */
+  readonly account?: SessionAccount.Current
 }
 
 export type MediaError =
@@ -160,10 +165,15 @@ export type MediaError =
   | Integration.AuthorizationError
 
 export interface Interface {
-  readonly resolve: (requested?: Ref) => Effect.Effect<Resolved | undefined, Error>
+  /** `credentialID` pins the request to one of the integration's saved accounts instead of its active one. */
+  readonly resolve: (requested?: Ref, credentialID?: Credential.ID) => Effect.Effect<Resolved | undefined, Error>
   /** The model used when nothing is selected: the configured default, or the first available text model. */
   readonly fallback: () => Effect.Effect<Info | undefined>
-  readonly resolveModel: (model: Info, variant?: VariantID) => Effect.Effect<Resolved, Error>
+  readonly resolveModel: (
+    model: Info,
+    variant?: VariantID,
+    credentialID?: Credential.ID,
+  ) => Effect.Effect<Resolved, Error>
   /** An enabled image model by ref, or undefined when no image model has that ref. */
   readonly resolveImage: (ref: Ref) => Effect.Effect<ImageModel | undefined, MediaError>
   /** An enabled video model by ref, or undefined when no video model has that ref. */
@@ -545,9 +555,9 @@ const tokenSettings = (specifier: string, token: string) => ({
 })
 
 /**
- * The fetch a model's requests send through: an AI SDK provider's own, and for an account with a proxy, one that
- * sends every request through it. A native package's requests otherwise take the AI HTTP client, so they keep its
- * User-Agent here.
+ * The fetch a model's requests send through: an AI SDK provider's own, and with a session's, account's or provider's
+ * proxy, one that sends every request through it. A native package's requests otherwise take the AI HTTP client, so
+ * they keep its User-Agent here.
  */
 const requestFetch = (model: RuntimeInfo, proxy: string | undefined, userAgent: string | undefined) => {
   const sdk = Provider.isAISDK(model.package)
@@ -565,6 +575,8 @@ const requestFetch = (model: RuntimeInfo, proxy: string | undefined, userAgent: 
     { preconnect: send.preconnect },
   )
 }
+
+const refused = (message: string) => new Integration.AuthorizationError({ cause: new IntegrationPin.Refused(message) })
 
 const unsupported = (model: RuntimeInfo) =>
   new UnsupportedPackageError({
@@ -617,21 +629,47 @@ export const layer = Layer.effect(
       loadPackage: (specifier) => Provider.loadPackage(specifier, npm),
       loadAISDK: (model) => aisdk.model(model),
     }
-    const prepare = Effect.fn("ModelResolver.prepare")(function* (selected: Info, variant?: VariantID) {
+    // The account a request authenticates with: the session's own for this integration, otherwise the active one. A
+    // choice that can't be honoured fails instead of quietly running on a different account.
+    const connectionFor = Effect.fn("ModelResolver.connection")(function* (
+      integrationID: Integration.ID,
+      credentialID: Credential.ID | undefined,
+    ) {
+      if (credentialID === undefined) return yield* integrations.connection.active(integrationID)
+      const pinned = yield* integrations.connection.pinned(integrationID, credentialID)
+      if (pinned) return pinned
+      return yield* refused(`The account this session uses for ${integrationID} is no longer available`)
+    })
+    const prepare = Effect.fn("ModelResolver.prepare")(function* (
+      selected: Info,
+      variant?: VariantID,
+      credentialID?: Credential.ID,
+    ) {
       const provider = yield* providers.get(selected.providerID)
+      const integrationID = provider?.integrationID ?? Integration.ID.make(selected.providerID)
+      const session = yield* SessionAccount.Current
+      const pinned = credentialID ?? session?.credentials[integrationID]
       // Read on every resolve, not when config loads, so each request carries the identity's current token.
       const authorized = <A>(effect: Effect.Effect<A, Identity.Error>) =>
         effect.pipe(Effect.mapError((cause) => new Integration.AuthorizationError({ cause })))
       // Only an identity the provider names explicitly is used; one it doesn't define fails rather than falling back.
       const named = provider?.experimental?.identity
+      if (named !== undefined && pinned !== undefined)
+        return yield* refused(
+          `${selected.providerID} signs in with an identity, so a session can't use its own account`,
+        )
       const token = named === undefined ? undefined : yield* authorized(identities.token(named))
-      const connection =
-        token === undefined
-          ? yield* integrations.connection.active(provider?.integrationID ?? Integration.ID.make(selected.providerID))
-          : undefined
-      const credential = connection ? yield* integrations.connection.resolve(connection) : undefined
+      const connection = token === undefined ? yield* connectionFor(integrationID, pinned) : undefined
+      const resolving = connection ? integrations.connection.resolve(connection) : Effect.undefined
+      // A token this has to renew first leaves through the session's proxy too, unless the account has its own.
+      const credential = yield* session?.proxy === undefined
+        ? resolving
+        : Effect.provideService(resolving, Credential.CurrentProxy, session.proxy)
       const own = connection?.type === "credential" ? connection.experimental?.proxy : undefined
-      const proxy = own ?? (yield* providerProxy(selected.providerID, provider?.integrationID ?? selected.providerID))
+      const proxy =
+        session?.proxy ??
+        own ??
+        (yield* providerProxy(selected.providerID, provider?.integrationID ?? selected.providerID))
       const selectedVariant = yield* withVariant(selected, variant)
       const headers = yield* authorized(identities.headers(selectedVariant.headers))
       const defaults = inheritedSettings(provider, selectedVariant.package)
@@ -647,7 +685,7 @@ export const layer = Layer.effect(
         settings.region === undefined
       )
         settings.baseURL = yield* prepareProviderURL(selectedVariant, settings.baseURL, provider.settings)
-      const runtimeInfo: RuntimeInfo =
+      const configured: RuntimeInfo =
         named === undefined || token === undefined
           ? { ...selectedVariant, headers, settings }
           : {
@@ -665,6 +703,7 @@ export const layer = Layer.effect(
                 apiKey: Provider.isAISDK(selectedVariant.package) ? AISDK.IDENTITY_KEY : false,
               },
             }
+      const runtimeInfo = pinned === undefined ? configured : PinnedAccount.adapt(configured, credential)
       const providerScope = {
         id: selectedVariant.providerID,
         canonical: selectedVariant.canonical ?? provider?.canonical,
@@ -684,10 +723,19 @@ export const layer = Layer.effect(
         accountProxy: own,
         proxy,
         runtimeInfo,
+        account: pinned === undefined ? session : { credentials: {}, ...session, credential },
       }
     })
-    const load = Effect.fn("ModelResolver.resolveModel")(function* (selected: Info, variant?: VariantID) {
-      const { provider, credential, credentialID, accountProxy, proxy, runtimeInfo } = yield* prepare(selected, variant)
+    const load = Effect.fn("ModelResolver.resolveModel")(function* (
+      selected: Info,
+      variant?: VariantID,
+      pinned?: Credential.ID,
+    ) {
+      const { provider, credential, credentialID, accountProxy, proxy, runtimeInfo, account } = yield* prepare(
+        selected,
+        variant,
+        pinned,
+      )
       // A proxy stored before its integration lost support, or written directly, still never carries only part of the
       // account's requests: its prompts don't go out either.
       const integrationID = provider?.integrationID ?? selected.providerID
@@ -722,16 +770,21 @@ export const layer = Layer.effect(
         }),
         credentialID,
         capabilities: selected.capabilities,
-        cost: selected.cost,
+        cost: runtimeInfo.cost,
         limit: selected.limit,
         compaction: runtimeInfo.settings?.compaction,
         cache: runtimeInfo.settings?.cache,
-        // The WebSocket transport can't present a client certificate or send on a proxied fetch, so `tls` and an
-        // account's or provider's proxy keep the model on HTTP.
+        // The WebSocket transport can't present a client certificate or send on a proxied fetch, so `tls` and a
+        // session's, account's or provider's proxy keep the model on HTTP.
         transport:
-          Provider.tls(provider?.settings ?? {}) || proxy !== undefined ? "http" : provider?.settings?.transport,
+          Provider.tls(provider?.settings ?? {}) ||
+          proxy !== undefined ||
+          PinnedAccount.httpOnly(selected.providerID, account?.credential)
+            ? "http"
+            : provider?.settings?.transport,
         chunkTimeout: Provider.timeout(provider?.settings?.chunkTimeout),
         fetch: requestFetch(runtimeInfo, proxy, userAgent),
+        account,
       }
     })
     const loadMedia = Effect.fnUntraced(function* <K extends MediaModel["kind"]>(ref: Ref, kind: K) {
@@ -743,12 +796,12 @@ export const layer = Layer.effect(
       const info = entrypoint ? { ...found, package: entrypoint } : found
       // `@opencode/ai` exports no protocol modules, so a protocol without an entrypoint can't be loaded.
       if (info.package?.startsWith("@opencode/ai/protocols/")) return yield* unsupported(info)
-      const { provider, credential, proxy, runtimeInfo } = yield* prepare(info, ref.variant)
+      const { provider, credential, proxy, runtimeInfo, account } = yield* prepare(info, ref.variant)
       // A media request takes no fetch from its model, so it would leave on the server's own route.
       if (proxy !== undefined)
-        return yield* new Integration.AuthorizationError({
-          cause: new Error(`${kind} models only send through the main proxy; remove the one set for ${ref.providerID}`),
-        })
+        return yield* refused(
+          `${kind} models only send through the main proxy; remove the one set for ${account?.proxy === undefined ? ref.providerID : "this session"}`,
+        )
       // Same no-key rule as chat in `load`.
       const keyless =
         provider?.activation === "enabled" &&
@@ -768,10 +821,10 @@ export const layer = Layer.effect(
       return (yield* models.available()).find((model) => hasPackage(model) && Model.supportsText(model))
     })
     return Service.of({
-      resolve: Effect.fn("ModelResolver.resolve")(function* (requested) {
+      resolve: Effect.fn("ModelResolver.resolve")(function* (requested, credentialID) {
         const selected = requested ? yield* models.get(requested.providerID, requested.id) : yield* fallback()
         if (!selected) return undefined
-        return yield* load(selected, requested?.variant)
+        return yield* load(selected, requested?.variant, credentialID)
       }),
       fallback,
       resolveModel: load,

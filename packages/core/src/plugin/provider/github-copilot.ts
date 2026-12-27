@@ -13,6 +13,7 @@ import { Agent } from "../../agent.js"
 import { define } from "@opencode/plugin/effect/plugin"
 import { Provider } from "../../provider.js"
 import { ProviderProxy } from "../../provider-proxy.js"
+import { SessionAccount } from "../../session/account.js"
 import { SessionAffinity } from "../../session/affinity.js"
 import type { Session } from "@opencode/schema/session"
 import { SharedCache } from "../../shared-cache.js"
@@ -24,6 +25,7 @@ const clientID = "Ov23li8tweQw6odWQebz"
 const apiVersion = "2026-08-01"
 const userApiVersion = "2025-04-01"
 const pollingSafetyMargin = 3000
+const integrationID = Integration.ID.make("github-copilot")
 const methodID = Integration.MethodID.make("device")
 
 const Device = Schema.Struct({
@@ -182,6 +184,14 @@ export const GithubCopilotPlugin = define({
       connection?.type === "credential" && connection.experimental?.proxy !== undefined
         ? Effect.succeed(connection.experimental.proxy)
         : providerProxy("github-copilot")
+    // Auto routing and utility titles send their own requests with the active account's token, so they don't serve a
+    // Session that uses another account.
+    const otherAccount = Effect.gen(function* () {
+      const pinned = (yield* SessionAccount.Current)?.credentials[integrationID]
+      if (pinned === undefined) return false
+      const active = yield* ctx.integration.connection.active(integrationID)
+      return !(active?.type === "credential" && active.id === pinned)
+    })
     // Each Session keeps the model Copilot's Auto router picked until its token nears expiry, the Session is compacted,
     // its Auto tier changes or the account changes. The token unlocks the pick and its Auto discount; Copilot rejects it
     // for any other model.
@@ -393,7 +403,8 @@ export const GithubCopilotPlugin = define({
           evt.headers["X-Interaction-Id"] = session ? SessionAffinity.get(session) : evt.sessionID
           if (interaction !== "conversation-agent") evt.headers["x-initiator"] = "agent"
           const route = routes.get(evt.sessionID)
-          if (route?.token && route.model === evt.model.id) evt.headers["Copilot-Session-Token"] = route.token
+          if (route?.token && route.model === evt.model.id && !(yield* otherAccount))
+            evt.headers["Copilot-Session-Token"] = route.token
         }),
       { providerID: Provider.ID.githubCopilot },
     )
@@ -402,7 +413,7 @@ export const GithubCopilotPlugin = define({
     const currentAccount = Effect.fnUntraced(function* (connection: typeof discovered.current.connection) {
       const active = yield* ctx.integration.connection.active("github-copilot")
       if (!active || IntegrationConnection.key(active) !== IntegrationConnection.key(connection)) return undefined
-      return { proxy: yield* accountProxy(active) }
+      return { proxy: (yield* SessionAccount.Current)?.proxy ?? (yield* accountProxy(active)) }
     })
     const route = Effect.fn("GithubCopilotPlugin.route")(function* (
       sessionID: Session.ID,
@@ -477,6 +488,12 @@ export const GithubCopilotPlugin = define({
         Effect.gen(function* () {
           // Titles use Copilot's utility model, so they never route.
           if (evt.model.id !== CopilotModels.auto || evt.kind === "title") return
+          if (yield* otherAccount)
+            return yield* Effect.die(
+              new Error(
+                "Copilot Auto only works with the active account. Pick a model for this session's own account.",
+              ),
+            )
           const tier = evt.model.variant === "default" ? undefined : evt.model.variant
           // An unknown tier list leaves the tier to Copilot's router, which routes tiers it doesn't know untiered.
           if (tier && discovered.current.tiers && !discovered.current.tiers.includes(tier))
@@ -518,7 +535,7 @@ export const GithubCopilotPlugin = define({
           const agent = yield* ctx.agent
             .get({ agentID: Agent.ID.make("title") })
             .pipe(Effect.orElseSucceed(() => undefined))
-          if (agent?.data.model) return
+          if (agent?.data.model || (yield* otherAccount)) return
           const model = utilityTitleModels.find((id) => {
             const candidate = loaded.models?.get(id)
             return candidate !== undefined && CopilotModels.isChat(candidate)

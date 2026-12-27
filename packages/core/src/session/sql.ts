@@ -7,6 +7,8 @@ import type { BlobStore } from "@opencode/schema/blob-store"
 import type { SessionMessage } from "./message.js"
 import type { SessionInbox } from "./inbox.js"
 import type { Agent } from "@opencode/schema/agent"
+import type { Credential } from "@opencode/schema/credential"
+import type { IntegrationID } from "@opencode/schema/integration-id"
 import type { FileDiff } from "@opencode/schema/file-diff"
 import type { Permission } from "@opencode/schema/permission"
 import type { Project } from "@opencode/schema/project"
@@ -65,6 +67,8 @@ export const SessionTable = sqliteTable(
       providerID: string
       variant?: string
     }>(),
+    /** Pinned account per integration; integrations without an entry use the active one. */
+    credentials: text({ mode: "json" }).$type<Record<IntegrationID, Credential.ID>>(),
     ...Timestamps,
     time_busy: integer(),
     time_idle: integer(),
@@ -91,6 +95,19 @@ export const SessionTable = sqliteTable(
   ],
 )
 
+/**
+ * The proxy a session's own model requests go through. Kept out of `session_v2` and the session's events because the
+ * address may hold a username and password, which session reads, exports and shares would show.
+ */
+export const SessionProxyTable = sqliteTable("session_proxy", {
+  session_id: text()
+    .$type<SessionSchema.ID>()
+    .primaryKey()
+    .references(() => SessionTable.id, { onDelete: "cascade" }),
+  /** Sealed while credentials are encrypted (see CredentialKey). */
+  proxy: text().notNull(),
+  ...Timestamps,
+})
 export const SessionMessageTable = sqliteTable(
   "session_message",
   {

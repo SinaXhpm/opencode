@@ -32,6 +32,7 @@ import { Cause, Context, Effect, Layer, Option, Result, Stream } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { App } from "../app.js"
+import { Credential } from "../credential.js"
 import { Flag } from "../flag.js"
 import { Instructions } from "../instructions/index.js"
 import { Mime } from "../mime.js"
@@ -40,6 +41,7 @@ import { Permission } from "../permission.js"
 import { PluginHooks } from "../plugin/hooks.js"
 import { QuestionTool } from "../tool/plugin/question.js"
 import { Tool } from "../tool.js"
+import { SessionAccount } from "./account.js"
 import { SessionAffinity } from "./affinity.js"
 import { SessionHookMessage } from "./hook-message.js"
 import { MediaLimit } from "./media-limit.js"
@@ -610,8 +612,15 @@ export const layer = Layer.effect(
             : {}),
         },
         context: transport.context(interceptor),
-        retry: (event: Parameters<Prepared["retry"]>[0]) =>
-          hooks.trigger("session", "retry", event).pipe(Effect.asVoid),
+        retry: (event: Parameters<Prepared["retry"]>[0]) => {
+          const run = hooks
+            .trigger("session", "retry", event)
+            .pipe(Effect.asVoid, Effect.provideService(SessionAccount.Current, model.account))
+          // Some providers renew a refused token here, which goes through the session's proxy as its requests do.
+          return model.account?.proxy === undefined
+            ? run
+            : Effect.provideService(run, Credential.CurrentProxy, model.account.proxy)
+        },
         // Permission and question tools raise interaction errors as defects. Promise plugins
         // can also rethrow them wrapped in a Tool.Error.
         executeTool: (call: Parameters<Prepared["executeTool"]>[0]) =>
@@ -630,6 +639,8 @@ export const layer = Layer.effect(
               },
               (interaction) => Effect.fail(interaction),
             ),
+            // A tool that generates images, video or classifications runs them on the session's account and proxy.
+            Effect.provideService(SessionAccount.Current, model.account),
           ),
       }
     })
@@ -693,13 +704,16 @@ export const layer = Layer.effect(
     const agentHook =
       (name: "context" | "compaction" | "generate", agent: Agent.ID) => (draft: SessionRequest, tools: Definitions) =>
         hooks.trigger("session", name, { ...draft, agent, tools })
+    // The hooks of a request act for the account it was resolved with, which may not be the active one.
+    const onAccount = (input: Input) => Effect.provideService(SessionAccount.Current, input.model.account)
 
     return Service.of({
       provider,
-      primary: (input) => prepare("primary", input, agentHook("context", input.agent)),
-      compaction: (input) => prepare("compaction", input, agentHook("compaction", input.agent)),
-      generate: (input) => prepare("generate", input, agentHook("generate", input.agent)),
-      title: (input) => prepare("title", input, (draft) => hooks.trigger("session", "title", draft)),
+      primary: (input) => prepare("primary", input, agentHook("context", input.agent)).pipe(onAccount(input)),
+      compaction: (input) => prepare("compaction", input, agentHook("compaction", input.agent)).pipe(onAccount(input)),
+      generate: (input) => prepare("generate", input, agentHook("generate", input.agent)).pipe(onAccount(input)),
+      title: (input) =>
+        prepare("title", input, (draft) => hooks.trigger("session", "title", draft)).pipe(onAccount(input)),
     })
   }),
 )

@@ -17,6 +17,7 @@ import type { PluginInternal } from "../internal.js"
 import { configuredSettings } from "./configured.js"
 import { storedCredential } from "./credential-settings.js"
 import { OpenAISubscriptionModels } from "./openai-subscription-models.js"
+import { PinnedAccount } from "./pinned-account.js"
 import { ProviderRefresh } from "./refresh.js"
 
 // First-time sign-in registers a user-owned client; OpenAI returns its issued client ID on the callback.
@@ -283,8 +284,9 @@ export const ChatGPTPlugin = define({
     yield* ctx.session.hook(
       "retry",
       (event) =>
-        Effect.sync(() => {
-          if (!chatgpt || !nonRetryableSharingCodes.some((code) => event.error.response?.body.includes(code))) return
+        Effect.gen(function* () {
+          if (!(yield* PinnedAccount.forHook(chatgpt, PinnedAccount.isTokenSharing))) return
+          if (!nonRetryableSharingCodes.some((code) => event.error.response?.body.includes(code))) return
           event.decision = { retry: false }
         }),
       { providerID },
@@ -293,7 +295,7 @@ export const ChatGPTPlugin = define({
       "model.request",
       (evt) =>
         Effect.gen(function* () {
-          if (!chatgpt) return
+          if (!(yield* PinnedAccount.forHook(chatgpt, PinnedAccount.isTokenSharing))) return
           const session = yield* ctx.session
             .get({ sessionID: evt.sessionID })
             .pipe(Effect.orElseSucceed(() => undefined))

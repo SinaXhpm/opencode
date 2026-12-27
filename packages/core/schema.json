@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "dcac5e67-c68f-468d-bd78-b7772cbdf8de",
-  "prevIds": ["66f552c1-871c-4d81-af8d-c309d78ff501"],
+  "id": "8eb13fad-7ac8-4767-9db9-3044fb91f9e7",
+  "prevIds": ["dcac5e67-c68f-468d-bd78-b7772cbdf8de"],
   "ddl": [
     {
       "name": "account_state",
@@ -118,6 +118,10 @@
     },
     {
       "name": "session_part",
+      "entityType": "tables"
+    },
+    {
+      "name": "session_proxy",
       "entityType": "tables"
     },
     {
@@ -2372,6 +2376,46 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "name": "session_id",
+      "entityType": "columns",
+      "table": "session_proxy"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "proxy",
+      "entityType": "columns",
+      "table": "session_proxy"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "time_created",
+      "entityType": "columns",
+      "table": "session_proxy"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "time_updated",
+      "entityType": "columns",
+      "table": "session_proxy"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
       "name": "id",
       "entityType": "columns",
       "table": "session_v2"
@@ -2633,6 +2677,16 @@
       "default": null,
       "generated": null,
       "name": "model",
+      "entityType": "columns",
+      "table": "session_v2"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "credentials",
       "entityType": "columns",
       "table": "session_v2"
     },
@@ -3086,6 +3140,17 @@
       "table": "session_part"
     },
     {
+      "columns": ["session_id"],
+      "tableTo": "session_v2",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "name": "fk_session_proxy_session_id_session_v2_id_fk",
+      "entityType": "fks",
+      "table": "session_proxy"
+    },
+    {
       "columns": ["project_id"],
       "tableTo": "project",
       "columnsTo": ["id"],
@@ -3322,6 +3387,13 @@
       "nameExplicit": false,
       "name": "session_message_pk",
       "table": "session_message",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["session_id"],
+      "nameExplicit": false,
+      "name": "session_proxy_pk",
+      "table": "session_proxy",
       "entityType": "pks"
     },
     {

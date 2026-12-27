@@ -30,6 +30,7 @@ pub const FLAGS: &[&str] = &[
     "sidebar_multi_select",
     "credential_encryption",
     "telegram",
+    "session_credential",
 ];
 
 /// Flags only their own name turns on: `all`, `all_flags` and the build default leave them off.

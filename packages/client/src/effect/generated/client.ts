@@ -97,6 +97,12 @@ import type {
   ExperimentalSessionImportOutput,
   ExperimentalSessionExportInput,
   ExperimentalSessionExportOutput,
+  ExperimentalSessionSwitchCredentialInput,
+  ExperimentalSessionSwitchCredentialOutput,
+  ExperimentalSessionProxyInput,
+  ExperimentalSessionProxyOutput,
+  ExperimentalSessionSetProxyInput,
+  ExperimentalSessionSetProxyOutput,
   ExperimentalSessionSkillInput,
   ExperimentalSessionSkillOutput,
   ExperimentalSessionWaitInput,
@@ -927,6 +933,31 @@ const EndpointExperimentalSessionExport =
       ),
     )
 
+const EndpointExperimentalSessionSwitchCredential =
+  (raw: RawClient["server.session"]) => (input: ExperimentalSessionSwitchCredentialInput) =>
+    preserveEffect<ExperimentalSessionSwitchCredentialOutput>()(
+      raw["session.switchCredential"]({
+        params: { sessionID: input["sessionID"] },
+        payload: { integrationID: input["integrationID"], credentialID: input["credentialID"] },
+      }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalSessionProxy = (raw: RawClient["server.session"]) => (input: ExperimentalSessionProxyInput) =>
+  preserveEffect<ExperimentalSessionProxyOutput>()(
+    raw["session.proxy"]({ params: { sessionID: input["sessionID"] } }).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
+const EndpointExperimentalSessionSetProxy =
+  (raw: RawClient["server.session"]) => (input: ExperimentalSessionSetProxyInput) =>
+    preserveEffect<ExperimentalSessionSetProxyOutput>()(
+      raw["session.setProxy"]({ params: { sessionID: input["sessionID"] }, payload: { proxy: input["proxy"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
 const EndpointExperimentalSessionSkill = (raw: RawClient["server.session"]) => (input: ExperimentalSessionSkillInput) =>
   preserveEffect<ExperimentalSessionSkillOutput>()(
     raw["session.skill"]({
@@ -1024,6 +1055,9 @@ const adaptGroupExperimentalSession = (raw: RawClient["server.session"]) => ({
   stats: EndpointExperimentalSessionStats(raw),
   import: EndpointExperimentalSessionImport(raw),
   export: EndpointExperimentalSessionExport(raw),
+  switchCredential: EndpointExperimentalSessionSwitchCredential(raw),
+  proxy: EndpointExperimentalSessionProxy(raw),
+  setProxy: EndpointExperimentalSessionSetProxy(raw),
   skill: EndpointExperimentalSessionSkill(raw),
   wait: EndpointExperimentalSessionWait(raw),
   contextUsage: EndpointExperimentalSessionContextUsage(raw),

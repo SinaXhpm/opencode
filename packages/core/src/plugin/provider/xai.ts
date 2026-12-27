@@ -200,9 +200,13 @@ function request<S extends Schema.Decoder<unknown>>(url: string, init: RequestIn
 }
 
 function send(url: string, init: RequestInit) {
-  return Effect.tryPromise({
-    try: (signal) => fetch(url, { ...init, signal }),
-    catch: (cause) => cause,
+  return Effect.gen(function* () {
+    // A renewal for a session with its own proxy goes through it.
+    const sent = yield* Credential.requestInit(url, init)
+    return yield* Effect.tryPromise({
+      try: (signal) => fetch(url, { ...sent, signal }),
+      catch: (cause) => cause,
+    })
   })
 }
 

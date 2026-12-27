@@ -57,14 +57,22 @@ export const registry = {
     "Encrypt saved accounts in the database (their tokens, keys and proxies) with AES-256-GCM, under a key kept in the operating system's credential store (Windows Credential Manager, the macOS Keychain or the Linux Secret Service) or in a key file in the data directory where there is none. Off by default in every build, including local and dev, because an app without it that shares the database shows encrypted accounts as signed out; opt in with OPENCODE_FLAGS=credential_encryption: credentials are global, so project config can't turn it on or off. Accounts encrypted while it was on stay readable after it is turned off, and are stored unencrypted again as they change.",
   telegram:
     "Control this server's chats from a Telegram group through a bot: send prompts, answer questions and permission requests, and get each finished turn's answer. Everyone in the group can do so. On by default in every build, and idle until a bot is set up; turn it off with OPENCODE_FLAGS=-telegram: one bot serves the whole server, so project config can't turn it on or off.",
+  session_credential:
+    "Give a session its own account per provider integration and its own proxy, so two chats can run on two accounts of one provider, or leave through two proxies, at the same time. A subagent without its own uses its parent session's; what neither sets follows the active account and that account's or provider's proxy. On by default in every build; turn it off with OPENCODE_FLAGS=-session_credential or experimental.session_credential: false, which leaves what sessions have saved unused.",
 } as const satisfies Record<string, string>
 export type Key = keyof typeof registry
 
 /** Flags the server reports to clients at `GET /api/experimental/flag`, so they can adapt their UI. */
-export const ui: readonly Key[] = ["full_codemode", "mcp_apps", "sidebar_multi_select", "no_project"]
+export const ui: readonly Key[] = [
+  "full_codemode",
+  "mcp_apps",
+  "sidebar_multi_select",
+  "no_project",
+  "session_credential",
+]
 
 /** Flags on by default in releases as well as in local and dev builds. */
-export const everyBuild: ReadonlySet<Key> = new Set(["telegram"])
+export const everyBuild: ReadonlySet<Key> = new Set(["telegram", "session_credential"])
 
 export const optInOnly: ReadonlySet<Key> = new Set(["todo", "model_speeds", "credential_encryption"])
 

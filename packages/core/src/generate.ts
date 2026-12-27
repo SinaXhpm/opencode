@@ -34,6 +34,7 @@ import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { App } from "./app.js"
 import { AIHttpClient, aiClient, aiHttpClient } from "./effect/app-node-platform.js"
 import { Integration } from "./integration.js"
+import { IntegrationPin } from "./integration/pin.js"
 import { ModelResolver } from "./model-resolver.js"
 import { Model } from "./model.js"
 import { ModelRetry } from "./model-retry.js"
@@ -598,7 +599,13 @@ export const layer = Layer.effect(
       effect.pipe(
         Effect.catchTag(
           "Integration.Authorization",
-          () => new UnavailableError({ message: "Generation credentials are unavailable" }),
+          (error) =>
+            new UnavailableError({
+              message:
+                error instanceof Integration.AuthorizationError && error.cause instanceof IntegrationPin.Refused
+                  ? error.message
+                  : "Generation credentials are unavailable",
+            }),
         ),
       )
 

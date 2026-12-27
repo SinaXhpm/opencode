@@ -1,8 +1,11 @@
 import { FileSystem } from "@opencode/core/filesystem"
 import { Instance } from "@opencode/core/instance/service"
 import { Session } from "@opencode/core/session"
+import { SessionAccount } from "@opencode/core/session/account"
 import { SessionAsset } from "@opencode/core/session/asset"
+import { Credential } from "@opencode/core/credential"
 import { Flag } from "@opencode/core/flag"
+import { Integration } from "@opencode/core/integration"
 import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { Global } from "@opencode/util/global"
@@ -25,6 +28,7 @@ import {
   CommandNotFoundError,
   FormAlreadySettledError,
   FormInvalidAnswerError,
+  ForbiddenError,
   FormNotFoundError,
   InvalidRequestError,
   InvalidCursorError,
@@ -56,6 +60,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
     const instructions = yield* InstructionEntry.Service
     const instances = yield* Instance.Service
     const assets = yield* SessionAsset.Service
+    const accounts = yield* SessionAccount.Service
     const global = yield* Global.Service
     const locations = yield* LocationServiceMap.Service
     // The route has no Location of its own, so the flag is read from the server's base configuration, as machines' is.
@@ -65,6 +70,12 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
     )
     const requireSession = (sessionID: Session.ID) =>
       session.get(sessionID).pipe(Effect.catchTag("Session.NotFoundError", missingSession))
+    const requireAccountFlag = Effect.gen(function* () {
+      if (yield* Flag.enabled("session_credential")) return
+      return yield* new ForbiddenError({
+        message: "Per-session accounts and proxies are disabled; enable experimental.session_credential.",
+      })
+    })
     const withLiveLocation = <A, R>(
       info: Session.Info,
       effect: Effect.Effect<A, Session.NotFoundError | Session.MessageDecodeError, R>,
@@ -289,6 +300,68 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
           yield* session
             .switchModel({ sessionID: ctx.params.sessionID, model: ctx.payload.model })
             .pipe(Effect.catchTag("Session.NotFoundError", missingSession))
+          return HttpApiSchema.NoContent.make()
+        }),
+      )
+      .handle(
+        "session.switchCredential",
+        Effect.fnUntraced(function* (ctx) {
+          const info = yield* requireSession(ctx.params.sessionID)
+          // Integrations and the flag are Location-scoped, so both are read where this session's model calls resolve.
+          yield* Effect.gen(function* () {
+            yield* requireAccountFlag
+            if (ctx.payload.credentialID === null) return
+            const integrations = yield* Integration.Service
+            const connection = yield* integrations.connection
+              .pinned(ctx.payload.integrationID, ctx.payload.credentialID)
+              .pipe(
+                Effect.catchTag(
+                  "Integration.Authorization",
+                  (error) =>
+                    new InvalidRequestError({
+                      message: error.message,
+                      kind: "credential_unsupported",
+                      field: "credentialID",
+                    }),
+                ),
+              )
+            if (connection) return
+            return yield* new InvalidRequestError({
+              message: `Credential ${ctx.payload.credentialID} is not an account of ${ctx.payload.integrationID}`,
+              kind: "credential_not_found",
+              field: "credentialID",
+            })
+          }).pipe(Effect.provide(locations.get(info.location)), locationErrors)
+          yield* session
+            .switchCredential({
+              sessionID: ctx.params.sessionID,
+              integrationID: ctx.payload.integrationID,
+              credentialID: ctx.payload.credentialID,
+            })
+            .pipe(Effect.catchTag("Session.NotFoundError", missingSession))
+          return HttpApiSchema.NoContent.make()
+        }),
+      )
+      .handle(
+        "session.proxy",
+        Effect.fnUntraced(function* (ctx) {
+          const info = yield* requireSession(ctx.params.sessionID)
+          yield* requireAccountFlag.pipe(Effect.provide(locations.get(info.location)), locationErrors)
+          const proxy = yield* accounts
+            .proxy(info.id)
+            .pipe(Effect.mapError((error) => new ConflictError({ resource: info.id, message: error.message })))
+          return { data: { proxy: proxy ?? null } }
+        }),
+      )
+      .handle(
+        "session.setProxy",
+        Effect.fnUntraced(function* (ctx) {
+          const info = yield* requireSession(ctx.params.sessionID)
+          yield* requireAccountFlag.pipe(Effect.provide(locations.get(info.location)), locationErrors)
+          const invalid = ctx.payload.proxy === null ? undefined : Credential.proxyURLError(ctx.payload.proxy)
+          if (invalid)
+            return yield* new InvalidRequestError({ message: invalid, kind: "invalid_proxy", field: "proxy" })
+          yield* accounts.setProxy(info.id, ctx.payload.proxy)
           return HttpApiSchema.NoContent.make()
         }),
       )

@@ -774,6 +774,14 @@ pub struct SessionRevert {
     pub files: Option<Vec<FileDiffInfo>>,
 }
 
+string_type!(CredentialID, "`Credential.ID`");
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SessionInfoExperimental {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credentials: Option<IndexMap<String, CredentialID>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct SessionInfo {
     pub id: SessionID,
@@ -803,6 +811,8 @@ pub struct SessionInfo {
     pub permissions: Option<PermissionRuleset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revert: Option<SessionRevert>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub experimental: Option<SessionInfoExperimental>,
     pub location: LocationPublicRef,
 }
 
@@ -1370,8 +1380,6 @@ pub struct SessionMessageAssistantTime {
     #[serde(default, serialize_with = "crate::ser::option_number", skip_serializing_if = "Option::is_none")]
     pub completed: Option<f64>,
 }
-
-string_type!(CredentialID, "`Credential.ID`");
 
 /// `Session.Message.Native`
 pub type SessionMessageNative = IndexMap<String, serde_json::Value>;
@@ -3134,6 +3142,35 @@ pub struct SessionTransferData {
 /// Output of `Client::experimental_session_export`.
 pub type ExperimentalSessionExportOutput = SessionTransferData;
 
+string_type!(IntegrationID, "`Integration.ID`");
+
+/// Input of `Client::experimental_session_switch_credential`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalSessionSwitchCredentialInput {
+    pub session_id: SessionID,
+    pub integration_id: IntegrationID,
+    pub credential_id: Option<CredentialID>,
+}
+
+/// Input of `Client::experimental_session_proxy`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalSessionProxyInput {
+    pub session_id: SessionID,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalSessionProxyOutput {
+    #[serde(default)]
+    pub proxy: Option<String>,
+}
+
+/// Input of `Client::experimental_session_set_proxy`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalSessionSetProxyInput {
+    pub session_id: SessionID,
+    pub proxy: Option<String>,
+}
+
 /// Input of `Client::experimental_session_skill`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalSessionSkillInput {
@@ -3684,6 +3721,30 @@ pub struct SessionModelSelected {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<LocationRef>,
     pub data: SessionModelSelectedData,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SessionCredentialSelectedData {
+    #[serde(rename = "sessionID")]
+    pub session_id: SessionID,
+    #[serde(rename = "integrationID")]
+    pub integration_id: IntegrationID,
+    #[serde(rename = "credentialID", default)]
+    pub credential_id: Option<CredentialID>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SessionCredentialSelected {
+    pub id: EventID,
+    #[serde(serialize_with = "crate::ser::number")]
+    pub created: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<IndexMap<String, serde_json::Value>>,
+    pub r#type: tag::SessionCredentialSelected,
+    pub durable: SessionCreatedDurable,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<LocationRef>,
+    pub data: SessionCredentialSelectedData,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -4951,6 +5012,7 @@ pub enum SessionEventDurable {
     SessionCreated(SessionCreated),
     SessionAgentSelected(SessionAgentSelected),
     SessionModelSelected(SessionModelSelected),
+    SessionCredentialSelected(SessionCredentialSelected),
     SessionMoved(SessionMoved),
     SessionRenamed(SessionRenamed),
     SessionMetadataUpdated(SessionMetadataUpdated),
@@ -5013,6 +5075,7 @@ impl SessionEventDurable {
             Some("session.created") => raw.variant().map(Self::SessionCreated),
             Some("session.agent.selected") => raw.variant().map(Self::SessionAgentSelected),
             Some("session.model.selected") => raw.variant().map(Self::SessionModelSelected),
+            Some("session.credential.selected") => raw.variant().map(Self::SessionCredentialSelected),
             Some("session.moved") => raw.variant().map(Self::SessionMoved),
             Some("session.renamed") => raw.variant().map(Self::SessionRenamed),
             Some("session.metadata.updated") => raw.variant().map(Self::SessionMetadataUpdated),
@@ -5071,6 +5134,7 @@ impl SessionEventDurable {
             Self::SessionCreated(value) => value.r#type.as_str(),
             Self::SessionAgentSelected(value) => value.r#type.as_str(),
             Self::SessionModelSelected(value) => value.r#type.as_str(),
+            Self::SessionCredentialSelected(value) => value.r#type.as_str(),
             Self::SessionMoved(value) => value.r#type.as_str(),
             Self::SessionRenamed(value) => value.r#type.as_str(),
             Self::SessionMetadataUpdated(value) => value.r#type.as_str(),
@@ -5127,6 +5191,7 @@ impl SessionEventDurable {
             Self::SessionCreated(value) => value.id.as_str(),
             Self::SessionAgentSelected(value) => value.id.as_str(),
             Self::SessionModelSelected(value) => value.id.as_str(),
+            Self::SessionCredentialSelected(value) => value.id.as_str(),
             Self::SessionMoved(value) => value.id.as_str(),
             Self::SessionRenamed(value) => value.id.as_str(),
             Self::SessionMetadataUpdated(value) => value.id.as_str(),
@@ -5183,6 +5248,7 @@ impl SessionEventDurable {
             Self::SessionCreated(value) => value.created,
             Self::SessionAgentSelected(value) => value.created,
             Self::SessionModelSelected(value) => value.created,
+            Self::SessionCredentialSelected(value) => value.created,
             Self::SessionMoved(value) => value.created,
             Self::SessionRenamed(value) => value.created,
             Self::SessionMetadataUpdated(value) => value.created,
@@ -5239,6 +5305,7 @@ impl SessionEventDurable {
             Self::SessionCreated(value) => value.metadata.as_ref(),
             Self::SessionAgentSelected(value) => value.metadata.as_ref(),
             Self::SessionModelSelected(value) => value.metadata.as_ref(),
+            Self::SessionCredentialSelected(value) => value.metadata.as_ref(),
             Self::SessionMoved(value) => value.metadata.as_ref(),
             Self::SessionRenamed(value) => value.metadata.as_ref(),
             Self::SessionMetadataUpdated(value) => value.metadata.as_ref(),
@@ -5295,6 +5362,7 @@ impl SessionEventDurable {
             Self::SessionCreated(value) => value.durable.aggregate_id.as_str(),
             Self::SessionAgentSelected(value) => value.durable.aggregate_id.as_str(),
             Self::SessionModelSelected(value) => value.durable.aggregate_id.as_str(),
+            Self::SessionCredentialSelected(value) => value.durable.aggregate_id.as_str(),
             Self::SessionMoved(value) => value.durable.aggregate_id.as_str(),
             Self::SessionRenamed(value) => value.durable.aggregate_id.as_str(),
             Self::SessionMetadataUpdated(value) => value.durable.aggregate_id.as_str(),
@@ -5353,6 +5421,7 @@ impl SessionEventDurable {
             Self::SessionCreated(value) => value.durable.seq,
             Self::SessionAgentSelected(value) => value.durable.seq,
             Self::SessionModelSelected(value) => value.durable.seq,
+            Self::SessionCredentialSelected(value) => value.durable.seq,
             Self::SessionMoved(value) => value.durable.seq,
             Self::SessionRenamed(value) => value.durable.seq,
             Self::SessionMetadataUpdated(value) => value.durable.seq,
@@ -5411,6 +5480,7 @@ impl SessionEventDurable {
             Self::SessionCreated(value) => value.durable.version,
             Self::SessionAgentSelected(value) => value.durable.version,
             Self::SessionModelSelected(value) => value.durable.version,
+            Self::SessionCredentialSelected(value) => value.durable.version,
             Self::SessionMoved(value) => value.durable.version,
             Self::SessionRenamed(value) => value.durable.version,
             Self::SessionMetadataUpdated(value) => value.durable.version,
@@ -5469,6 +5539,7 @@ impl SessionEventDurable {
             Self::SessionCreated(value) => value.location.as_ref(),
             Self::SessionAgentSelected(value) => value.location.as_ref(),
             Self::SessionModelSelected(value) => value.location.as_ref(),
+            Self::SessionCredentialSelected(value) => value.location.as_ref(),
             Self::SessionMoved(value) => value.location.as_ref(),
             Self::SessionRenamed(value) => value.location.as_ref(),
             Self::SessionMetadataUpdated(value) => value.location.as_ref(),
@@ -5525,6 +5596,7 @@ impl SessionEventDurable {
             Self::SessionCreated(value) => value.data.session_id.as_str(),
             Self::SessionAgentSelected(value) => value.data.session_id.as_str(),
             Self::SessionModelSelected(value) => value.data.session_id.as_str(),
+            Self::SessionCredentialSelected(value) => value.data.session_id.as_str(),
             Self::SessionMoved(value) => value.data.session_id.as_str(),
             Self::SessionRenamed(value) => value.data.session_id.as_str(),
             Self::SessionMetadataUpdated(value) => value.data.session_id.as_str(),
@@ -5609,6 +5681,7 @@ impl SessionLogItem {
             Some("session.created")
             | Some("session.agent.selected")
             | Some("session.model.selected")
+            | Some("session.credential.selected")
             | Some("session.moved")
             | Some("session.renamed")
             | Some("session.metadata.updated")
@@ -7000,8 +7073,6 @@ pub struct ExperimentalVoiceSessionOutput {
 pub struct ProviderListInput {
     pub location: Option<LocationQueryInput>,
 }
-
-string_type!(IntegrationID, "`Integration.ID`");
 
 literal_enum! {
 ProviderInfoActivation {
@@ -10446,6 +10517,7 @@ pub enum V2Event {
     SessionCreated(SessionCreated),
     SessionAgentSelected(SessionAgentSelected),
     SessionModelSelected(SessionModelSelected),
+    SessionCredentialSelected(SessionCredentialSelected),
     SessionMoved(SessionMoved),
     SessionRenamed(SessionRenamed),
     SessionMetadataUpdated(SessionMetadataUpdated),
@@ -10569,6 +10641,7 @@ impl V2Event {
             Some("session.created") => raw.variant().map(Self::SessionCreated),
             Some("session.agent.selected") => raw.variant().map(Self::SessionAgentSelected),
             Some("session.model.selected") => raw.variant().map(Self::SessionModelSelected),
+            Some("session.credential.selected") => raw.variant().map(Self::SessionCredentialSelected),
             Some("session.moved") => raw.variant().map(Self::SessionMoved),
             Some("session.renamed") => raw.variant().map(Self::SessionRenamed),
             Some("session.metadata.updated") => raw.variant().map(Self::SessionMetadataUpdated),
@@ -10688,6 +10761,7 @@ impl V2Event {
             Self::SessionCreated(value) => value.r#type.as_str(),
             Self::SessionAgentSelected(value) => value.r#type.as_str(),
             Self::SessionModelSelected(value) => value.r#type.as_str(),
+            Self::SessionCredentialSelected(value) => value.r#type.as_str(),
             Self::SessionMoved(value) => value.r#type.as_str(),
             Self::SessionRenamed(value) => value.r#type.as_str(),
             Self::SessionMetadataUpdated(value) => value.r#type.as_str(),
@@ -10805,6 +10879,7 @@ impl V2Event {
             Self::SessionCreated(value) => value.id.as_str(),
             Self::SessionAgentSelected(value) => value.id.as_str(),
             Self::SessionModelSelected(value) => value.id.as_str(),
+            Self::SessionCredentialSelected(value) => value.id.as_str(),
             Self::SessionMoved(value) => value.id.as_str(),
             Self::SessionRenamed(value) => value.id.as_str(),
             Self::SessionMetadataUpdated(value) => value.id.as_str(),
@@ -10922,6 +10997,7 @@ impl V2Event {
             Self::SessionCreated(value) => Some(value.created),
             Self::SessionAgentSelected(value) => Some(value.created),
             Self::SessionModelSelected(value) => Some(value.created),
+            Self::SessionCredentialSelected(value) => Some(value.created),
             Self::SessionMoved(value) => Some(value.created),
             Self::SessionRenamed(value) => Some(value.created),
             Self::SessionMetadataUpdated(value) => Some(value.created),
@@ -11038,6 +11114,7 @@ impl V2Event {
             Self::SessionCreated(value) => value.metadata.as_ref(),
             Self::SessionAgentSelected(value) => value.metadata.as_ref(),
             Self::SessionModelSelected(value) => value.metadata.as_ref(),
+            Self::SessionCredentialSelected(value) => value.metadata.as_ref(),
             Self::SessionMoved(value) => value.metadata.as_ref(),
             Self::SessionRenamed(value) => value.metadata.as_ref(),
             Self::SessionMetadataUpdated(value) => value.metadata.as_ref(),
@@ -11147,6 +11224,7 @@ impl V2Event {
             Self::SessionCreated(value) => Some(value.durable.aggregate_id.as_str()),
             Self::SessionAgentSelected(value) => Some(value.durable.aggregate_id.as_str()),
             Self::SessionModelSelected(value) => Some(value.durable.aggregate_id.as_str()),
+            Self::SessionCredentialSelected(value) => Some(value.durable.aggregate_id.as_str()),
             Self::SessionMoved(value) => Some(value.durable.aggregate_id.as_str()),
             Self::SessionRenamed(value) => Some(value.durable.aggregate_id.as_str()),
             Self::SessionMetadataUpdated(value) => Some(value.durable.aggregate_id.as_str()),
@@ -11264,6 +11342,7 @@ impl V2Event {
             Self::SessionCreated(value) => Some(value.durable.seq),
             Self::SessionAgentSelected(value) => Some(value.durable.seq),
             Self::SessionModelSelected(value) => Some(value.durable.seq),
+            Self::SessionCredentialSelected(value) => Some(value.durable.seq),
             Self::SessionMoved(value) => Some(value.durable.seq),
             Self::SessionRenamed(value) => Some(value.durable.seq),
             Self::SessionMetadataUpdated(value) => Some(value.durable.seq),
@@ -11381,6 +11460,7 @@ impl V2Event {
             Self::SessionCreated(value) => Some(value.durable.version),
             Self::SessionAgentSelected(value) => Some(value.durable.version),
             Self::SessionModelSelected(value) => Some(value.durable.version),
+            Self::SessionCredentialSelected(value) => Some(value.durable.version),
             Self::SessionMoved(value) => Some(value.durable.version),
             Self::SessionRenamed(value) => Some(value.durable.version),
             Self::SessionMetadataUpdated(value) => Some(value.durable.version),
@@ -11508,6 +11588,7 @@ pub enum EventKind {
     SessionCreated,
     SessionAgentSelected,
     SessionModelSelected,
+    SessionCredentialSelected,
     SessionMoved,
     SessionRenamed,
     SessionMetadataUpdated,
@@ -11612,7 +11693,7 @@ pub enum EventKind {
 
 impl EventKind {
     /// How many kinds there are, `Unknown` included.
-    pub const COUNT: usize = 111;
+    pub const COUNT: usize = 112;
 
     /// The kind an event whose `type` is `tag` decodes to.
     pub fn from_tag(tag: &str) -> Self {
@@ -11628,6 +11709,7 @@ impl EventKind {
             "session.created" => Self::SessionCreated,
             "session.agent.selected" => Self::SessionAgentSelected,
             "session.model.selected" => Self::SessionModelSelected,
+            "session.credential.selected" => Self::SessionCredentialSelected,
             "session.moved" => Self::SessionMoved,
             "session.renamed" => Self::SessionRenamed,
             "session.metadata.updated" => Self::SessionMetadataUpdated,
@@ -11752,6 +11834,7 @@ impl V2Event {
             Self::SessionCreated(_) => EventKind::SessionCreated,
             Self::SessionAgentSelected(_) => EventKind::SessionAgentSelected,
             Self::SessionModelSelected(_) => EventKind::SessionModelSelected,
+            Self::SessionCredentialSelected(_) => EventKind::SessionCredentialSelected,
             Self::SessionMoved(_) => EventKind::SessionMoved,
             Self::SessionRenamed(_) => EventKind::SessionRenamed,
             Self::SessionMetadataUpdated(_) => EventKind::SessionMetadataUpdated,
@@ -15224,6 +15307,8 @@ pub struct ConfigEntryDocumentInfoExperimental {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub telegram: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_credential: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video_generate: Option<ConfigEntryDocumentInfoExperimentalVideoGenerate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part_rows: Option<bool>,
@@ -16228,7 +16313,8 @@ pub mod tag {
         SessionAssetUpdated = "session.asset.updated", SessionCompactionDelta = "session.compaction.delta",
         SessionCompactionEnded = "session.compaction.ended", SessionCompactionFailed = "session.compaction.failed",
         SessionCompactionStarted = "session.compaction.started", SessionCreated = "session.created",
-        SessionDeleted = "session.deleted", SessionExecutionFailed = "session.execution.failed",
+        SessionCredentialSelected = "session.credential.selected", SessionDeleted = "session.deleted",
+        SessionExecutionFailed = "session.execution.failed",
         SessionExecutionInterrupted = "session.execution.interrupted",
         SessionExecutionStarted = "session.execution.started",
         SessionExecutionSucceeded = "session.execution.succeeded", SessionForked = "session.forked",

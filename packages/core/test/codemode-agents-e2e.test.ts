@@ -30,6 +30,7 @@ import { Provider } from "@opencode/core/provider"
 import { AbsolutePath } from "@opencode/core/schema"
 import { Session } from "@opencode/core/session"
 import { NotFoundError as SessionNotFoundError } from "@opencode/core/session/error"
+import { SessionAccount } from "@opencode/core/session/account"
 import { SessionContext } from "@opencode/core/session/context"
 import { SessionExecution } from "@opencode/core/session/execution"
 import { SessionMessage } from "@opencode/core/session/message"
@@ -107,14 +108,16 @@ const nodes = LayerNode.group([
   KV.node,
 ])
 
+const account: SessionAccount.Current = { credentials: {}, proxy: "http://127.0.0.1:8080" }
+
 // Each agent gets a model named after it, so a responder can answer the parent and its children apart.
 const modelLayer = Layer.succeed(
   SessionRunnerModel.Service,
   SessionRunnerModel.Service.of({
     select: (session) => Effect.fail(new SessionRunnerModel.ModelNotSelectedError({ sessionID: session.id })),
     resolve: (_session, _available, request) =>
-      Effect.succeed(
-        SessionRunnerModel.resolved(
+      Effect.succeed({
+        ...SessionRunnerModel.resolved(
           languageModel({
             id: request.agent,
             provider: "test",
@@ -126,7 +129,8 @@ const modelLayer = Layer.succeed(
             limit: { context: 200_000, output: 32_000 },
           },
         ),
-      ),
+        account,
+      }),
   }),
 )
 
@@ -737,8 +741,8 @@ describe("llm()", () => {
         }),
       )
       yield* hooks.register("session", "model.request", (event) =>
-        Effect.sync(() => {
-          if (event.kind === "generate") event.headers["x-test-provider"] = "routed"
+        Effect.map(SessionAccount.Current, (current) => {
+          if (event.kind === "generate") event.headers["x-test-provider"] = current === account ? "routed" : "other"
         }),
       )
       const result = yield* h.run(

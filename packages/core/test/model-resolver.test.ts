@@ -453,6 +453,7 @@ describe("ModelResolver", () => {
             method: "key" as const,
             experimental: { proxy: `http://127.0.0.1:${proxy.port}` },
           }),
+        pinned: unused,
         resolve: () => Effect.succeed(Credential.Key.make({ type: "key", key: "secret" })),
         key: unused,
         external: unused,
@@ -537,6 +538,7 @@ describe("ModelResolver", () => {
           expect(id).toBe(Integration.ID.make("gateway"))
           return Effect.undefined
         },
+        pinned: () => Effect.die("unused"),
         resolve: () => Effect.die("unused"),
         key: () => Effect.die("unused"),
         external: () => Effect.die("unused"),
@@ -605,6 +607,7 @@ describe("ModelResolver", () => {
         revision: () => 0,
         connection: {
           active,
+          pinned: unused,
           resolve: unused,
           key: unused,
           external: unused,
@@ -2149,6 +2152,7 @@ describe("ModelResolver", () => {
             revision: () => 0,
             connection: {
               active: () => Effect.undefined,
+              pinned: () => Effect.die("unused"),
               resolve: () => Effect.die("unused"),
               key: () => Effect.die("unused"),
               external: () => Effect.die("unused"),

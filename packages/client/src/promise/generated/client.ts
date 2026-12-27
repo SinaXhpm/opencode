@@ -91,6 +91,12 @@ import type {
   ExperimentalSessionImportOutput,
   ExperimentalSessionExportInput,
   ExperimentalSessionExportOutput,
+  ExperimentalSessionSwitchCredentialInput,
+  ExperimentalSessionSwitchCredentialOutput,
+  ExperimentalSessionProxyInput,
+  ExperimentalSessionProxyOutput,
+  ExperimentalSessionSetProxyInput,
+  ExperimentalSessionSetProxyOutput,
   ExperimentalSessionSkillInput,
   ExperimentalSessionSkillOutput,
   ExperimentalSessionWaitInput,
@@ -1199,6 +1205,41 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ).then((value) => value.data),
+        switchCredential: (input: ExperimentalSessionSwitchCredentialInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalSessionSwitchCredentialOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/session/${encodeURIComponent(input.sessionID)}/credential`,
+              body: { integrationID: input["integrationID"], credentialID: input["credentialID"] },
+              successStatus: 204,
+              declaredStatuses: [400, 401, 403, 404],
+              empty: true,
+            },
+            requestOptions,
+          ),
+        proxy: (input: ExperimentalSessionProxyInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalSessionProxyOutput }>(
+            {
+              method: "GET",
+              path: `/api/experimental/session/${encodeURIComponent(input.sessionID)}/proxy`,
+              successStatus: 200,
+              declaredStatuses: [400, 401, 403, 404, 409],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        setProxy: (input: ExperimentalSessionSetProxyInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalSessionSetProxyOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/session/${encodeURIComponent(input.sessionID)}/proxy`,
+              body: { proxy: input["proxy"] },
+              successStatus: 204,
+              declaredStatuses: [400, 401, 403, 404],
+              empty: true,
+            },
+            requestOptions,
+          ),
         skill: (input: ExperimentalSessionSkillInput, requestOptions?: RequestOptions) =>
           request<ExperimentalSessionSkillOutput>(
             {

@@ -13,6 +13,8 @@ import {
   type VideoRunning,
 } from "@opencode/schema/generate"
 import type { Progress as JobProgress } from "@opencode/schema/job"
+import { Credential } from "@opencode/schema/credential"
+import { IntegrationID } from "@opencode/schema/integration-id"
 import { Model } from "@opencode/schema/model"
 import { makeGlobalNode, Node } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
@@ -28,6 +30,7 @@ import { KVTable } from "./kv/sql.js"
 import { Location } from "./location.js"
 import { LocationServiceMap } from "./location-service-map.js"
 import { AbsolutePath } from "./schema.js"
+import { SessionAccount } from "./session/account.js"
 import { SessionSchema } from "./session/schema.js"
 
 export class NotFoundError extends Schema.TaggedError<NotFoundError>()("VideoGeneration.NotFoundError", {
@@ -95,6 +98,8 @@ const Job = Schema.Union([
     remote: Schema.String,
     sessionID: Schema.optionalKey(SessionSchema.ID),
     name: Schema.optionalKey(Schema.String),
+    // The session's own accounts at submission: a provider only shows a job to the account that submitted it.
+    credentials: Schema.optionalKey(Schema.Record(IntegrationID, Credential.ID)),
     ...fields,
   }),
   Schema.Struct({
@@ -242,9 +247,14 @@ const layer = Layer.effect(
         ),
       )
 
+    const generateFor = <A>(job: Running, run: (generate: Generate.Interface) => Effect.Effect<A, Generate.Error>) =>
+      generate(job.location, run).pipe(
+        Effect.provideService(SessionAccount.Current, job.credentials && { credentials: job.credentials }),
+      )
+
     // All or nothing: a job never reports only some of its videos.
     const download = Effect.fnUntraced(function* (job: Running) {
-      const videos = yield* generate(job.location, (service) => service.video.result(job.model, job.remote))
+      const videos = yield* generateFor(job, (service) => service.video.result(job.model, job.remote))
       const written: BlobStore.ID[] = []
       yield* Effect.forEach(videos, (video, index) =>
         blobs
@@ -285,7 +295,7 @@ const layer = Layer.effect(
           reason: "unknown",
           error: `The provider had no result ${Duration.format(DEADLINE)} after submission`,
         })
-      const status = yield* generate(job.location, (service) => service.video.status(job.model, job.remote)).pipe(
+      const status = yield* generateFor(job, (service) => service.video.status(job.model, job.remote)).pipe(
         Effect.catch((error) =>
           Effect.logWarning("video status read failed", { id, error: error.message }).pipe(
             Effect.as({ status: "running" } as const),
@@ -323,6 +333,7 @@ const layer = Layer.effect(
         const started = yield* generate(location, (service) => service.video.start(input))
         const id = VideoID.create()
         const created = yield* Clock.currentTimeMillis
+        const account = yield* SessionAccount.Current
         yield* kv.set(
           PREFIX + id,
           encode({
@@ -333,6 +344,7 @@ const layer = Layer.effect(
             created,
             ...(options?.sessionID === undefined ? {} : { sessionID: options.sessionID }),
             ...(options?.name === undefined ? {} : { name: options.name }),
+            ...(account === undefined ? {} : { credentials: account.credentials }),
           }),
         )
         Queue.offerUnsafe(wake, undefined)
@@ -374,7 +386,7 @@ const layer = Layer.effect(
       yield* FiberMap.remove(checks, id)
       // Best effort: some providers can't cancel, and the paid job then runs to completion on their side. Forked, so a
       // slow provider doesn't hold up the cancel, which is already recorded.
-      yield* generate(job.location, (service) => service.video.cancel(job.model, job.remote)).pipe(
+      yield* generateFor(job, (service) => service.video.cancel(job.model, job.remote)).pipe(
         Effect.ignore,
         Effect.forkIn(scope, { startImmediately: true }),
       )

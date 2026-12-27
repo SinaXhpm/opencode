@@ -572,6 +572,32 @@ pub fn experimental_session_export(input: &ExperimentalSessionExportInput) -> Ca
     call
 }
 
+/// `POST /api/experimental/session/:sessionID/credential` (`switchCredential`)
+pub fn experimental_session_switch_credential(input: &ExperimentalSessionSwitchCredentialInput) -> Call<()> {
+    let mut call = Call::new("POST", String::new(), Reply::Empty, 204, &[400, 401, 403, 404]);
+    call.path = format!("/api/experimental/session/{}/credential", call.param(&input.session_id));
+    call.object();
+    call.field("integrationID", &input.integration_id);
+    call.field("credentialID", &input.credential_id);
+    call
+}
+
+/// `GET /api/experimental/session/:sessionID/proxy` (`proxy`)
+pub fn experimental_session_proxy(input: &ExperimentalSessionProxyInput) -> Call<ExperimentalSessionProxyOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 403, 404, 409]);
+    call.path = format!("/api/experimental/session/{}/proxy", call.param(&input.session_id));
+    call
+}
+
+/// `POST /api/experimental/session/:sessionID/proxy` (`setProxy`)
+pub fn experimental_session_set_proxy(input: &ExperimentalSessionSetProxyInput) -> Call<()> {
+    let mut call = Call::new("POST", String::new(), Reply::Empty, 204, &[400, 401, 403, 404]);
+    call.path = format!("/api/experimental/session/{}/proxy", call.param(&input.session_id));
+    call.object();
+    call.field("proxy", &input.proxy);
+    call
+}
+
 /// `POST /api/experimental/session/:sessionID/skill` (`skill`)
 pub fn experimental_session_skill(input: &ExperimentalSessionSkillInput) -> Call<()> {
     let mut call = Call::new("POST", String::new(), Reply::Empty, 204, &[400, 401, 404, 409, 502]);
@@ -3018,6 +3044,25 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             Ok(experimental_session_export(&ExperimentalSessionExportInput {
                 session_id: field(input, "sessionID")?,
                 sanitize: field(input, "sanitize")?,
+            })
+            .cast())
+        })()),
+        "experimental.session.switchCredential" => Some((|| {
+            Ok(experimental_session_switch_credential(&ExperimentalSessionSwitchCredentialInput {
+                session_id: field(input, "sessionID")?,
+                integration_id: field(input, "integrationID")?,
+                credential_id: field(input, "credentialID")?,
+            })
+            .cast())
+        })()),
+        "experimental.session.proxy" => Some((|| {
+            Ok(experimental_session_proxy(&ExperimentalSessionProxyInput { session_id: field(input, "sessionID")? })
+                .cast())
+        })()),
+        "experimental.session.setProxy" => Some((|| {
+            Ok(experimental_session_set_proxy(&ExperimentalSessionSetProxyInput {
+                session_id: field(input, "sessionID")?,
+                proxy: field(input, "proxy")?,
             })
             .cast())
         })()),

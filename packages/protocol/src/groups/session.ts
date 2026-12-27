@@ -21,6 +21,7 @@ import {
   CommandNotFoundError,
   FormAlreadySettledError,
   FormInvalidAnswerError,
+  ForbiddenError,
   FormNotFoundError,
   InvalidCursorError,
   InvalidRequestError,
@@ -33,6 +34,8 @@ import {
   UnknownError,
 } from "../errors.js"
 import { Agent } from "@opencode/schema/agent"
+import { Credential } from "@opencode/schema/credential"
+import { IntegrationID } from "@opencode/schema/integration-id"
 import { Skill } from "@opencode/schema/skill"
 import { Model } from "@opencode/schema/model"
 import { Permission } from "@opencode/schema/permission"
@@ -341,6 +344,68 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           identifier: "session.switchModel",
           summary: "Switch session model",
           description: "Change the model the session uses from its next model call on.",
+        }),
+      ),
+    )
+    .add(
+      HttpApiEndpoint.post("session.switchCredential", "/api/experimental/session/:sessionID/credential", {
+        params: { sessionID: Session.ID },
+        payload: Schema.Struct({
+          integrationID: IntegrationID,
+          credentialID: Schema.NullOr(Credential.ID).annotate({
+            description:
+              "The saved account this session should use, or null to go back to the integration's active one.",
+          }),
+        }),
+        success: HttpApiSchema.NoContent,
+        error: [SessionNotFoundError, InvalidRequestError, ForbiddenError, LocationNotFoundError],
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "experimental.session.switchCredential",
+          summary: "Switch session credential",
+          description:
+            "Pin this session to one of an integration's saved accounts instead of its active one, so two sessions can run on two accounts of the same provider at once. The session keeps one pin per integration, listed in its `experimental.credentials`; its subagents and forks use them too. An integration that is set up from its active account refuses one. Requires experimental.session_credential. Experimental: may change without compatibility guarantees.",
+        }),
+      ),
+    )
+    .add(
+      HttpApiEndpoint.get("session.proxy", "/api/experimental/session/:sessionID/proxy", {
+        params: { sessionID: Session.ID },
+        success: Schema.Struct({
+          data: Schema.Struct({
+            proxy: Schema.NullOr(Schema.String).annotate({
+              description:
+                "The proxy set on this session, or null when it has none of its own, even if it inherits one.",
+            }),
+          }),
+        }),
+        error: [SessionNotFoundError, ForbiddenError, LocationNotFoundError, ConflictError],
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "experimental.session.proxy",
+          summary: "Get session proxy",
+          description:
+            "The proxy this session's own model requests go through. It may hold a username and password, so sessions, their events, exports and shares never include it. A 409 ConflictError means it was encrypted with a key this server doesn't have. Requires experimental.session_credential. Experimental: may change without compatibility guarantees.",
+        }),
+      ),
+    )
+    .add(
+      HttpApiEndpoint.post("session.setProxy", "/api/experimental/session/:sessionID/proxy", {
+        params: { sessionID: Session.ID },
+        payload: Schema.Struct({
+          proxy: Schema.NullOr(Schema.String).annotate({
+            description:
+              "An http:// or https:// proxy address, which may include a username and password, or null to remove it.",
+          }),
+        }),
+        success: HttpApiSchema.NoContent,
+        error: [SessionNotFoundError, InvalidRequestError, ForbiddenError, LocationNotFoundError],
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "experimental.session.setProxy",
+          summary: "Set session proxy",
+          description:
+            "Send this session's model requests through its own HTTP or HTTPS proxy, ahead of the account's and the provider's, starting with the next request. Its subagents and forks use it too. Image, video and other media models can't use a proxy of their own, so they fail in a session that has one. Requires experimental.session_credential. Experimental: may change without compatibility guarantees.",
         }),
       ),
     )

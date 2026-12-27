@@ -11,8 +11,11 @@ import { BlobStore } from "@opencode/core/blob-store"
 import { KV } from "@opencode/core/kv"
 import { VideoGeneration } from "@opencode/core/video-generation"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
+import { SessionAccount } from "@opencode/core/session/account"
 import { SessionSchema } from "@opencode/core/session/schema"
+import { Credential } from "@opencode/schema/credential"
 import { VideoID, type VideoJob } from "@opencode/schema/generate"
+import { IntegrationID } from "@opencode/schema/integration-id"
 import { Model } from "@opencode/schema/model"
 import { Provider } from "@opencode/schema/provider"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
@@ -36,6 +39,7 @@ const provider = () => ({
   refused: new Map<string, Generate.ProviderRequestError>(),
   downloads: [] as string[],
   cancelled: [] as string[],
+  accounts: [] as Array<SessionAccount.Current | undefined>,
 })
 type State = ReturnType<typeof provider>
 
@@ -60,7 +64,11 @@ const app = (dir: string, state: State) =>
               transcription: () => Effect.die("unused"),
               video: {
                 start: () => Effect.sync(() => ({ id: `remote_${++state.submitted}` })),
-                status: (_, remote) => Effect.sync(() => state.status.get(remote) ?? { status: "running" }),
+                status: (_, remote) =>
+                  Effect.map(SessionAccount.Current, (account) => {
+                    state.accounts.push(account)
+                    return state.status.get(remote) ?? { status: "running" }
+                  }),
                 result: (_, remote) => {
                   state.downloads.push(remote)
                   const refused = state.refused.get(remote)
@@ -137,6 +145,23 @@ it.effect("keeps video jobs across restarts and forgets them a day after they fi
         app(dir, state).pipe(Layer.provide(Layer.succeed(VideoGeneration.PollInterval, Duration.minutes(30)))),
       ),
     )
+  }),
+)
+
+it.effect("follows a job as the account its session submitted it with", () =>
+  Effect.gen(function* () {
+    const dir = (yield* tmpdirScoped("opencode-generation-")).path
+    const state = provider()
+    yield* Effect.gen(function* () {
+      const generations = yield* VideoGeneration.Service
+      const credentials = { [IntegrationID.make("test")]: Credential.ID.make("cred_pinned") }
+      state.status.set("remote_1", { status: "completed" })
+      const job = yield* generations
+        .start({ model, prompt: "a cat" })
+        .pipe(Effect.provideService(SessionAccount.Current, { credentials }))
+      yield* settled(job.id)
+      expect(state.accounts[0]).toEqual({ credentials })
+    }).pipe(Effect.provide(app(dir, state)))
   }),
 )
 

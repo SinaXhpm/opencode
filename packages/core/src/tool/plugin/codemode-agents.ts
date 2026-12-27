@@ -22,6 +22,7 @@ import { Model } from "../../model.js"
 import { Permission } from "../../permission.js"
 import { AbsolutePath } from "../../schema.js"
 import { Session } from "../../session.js"
+import { SessionAccount } from "../../session/account.js"
 import { SessionBackground } from "../../session/background.js"
 import { SessionContext } from "../../session/context.js"
 import { SessionEvent } from "../../session/event.js"
@@ -838,11 +839,13 @@ export const Plugin = {
           output: output?.json,
           // Providers need the parent ID for auth and routing. Keep it out of the stateless request headers.
           prepare: (request) =>
-            context.request.provider(
-              { sessionID: parent.id, agent, model: selected.ref, kind: "generate" },
-              parent.projectID,
-              request,
-            ),
+            context.request
+              .provider(
+                { sessionID: parent.id, agent, model: selected.ref, kind: "generate" },
+                parent.projectID,
+                request,
+              )
+              .pipe(Effect.provideService(SessionAccount.Current, selected.account)),
         })
         yield* bus.publish(SessionEvent.UsageRecorded, {
           sessionID: parent.id,

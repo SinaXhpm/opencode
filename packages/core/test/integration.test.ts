@@ -9,6 +9,7 @@ import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Bus } from "@opencode/core/bus"
 import { Integration } from "@opencode/core/integration"
+import { IntegrationPin } from "@opencode/core/integration/pin"
 import { State } from "@opencode/core/state"
 import { withEnv } from "./fixture/env"
 import { tmpdirScoped } from "./fixture/tmpdir"
@@ -358,6 +359,58 @@ describe("Integration", () => {
         ["callback", proxy],
         ["refresh", proxy],
       ])
+    }),
+  )
+
+  it.effect("renews an account through its session's proxy when it has none of its own", () =>
+    Effect.gen(function* () {
+      const integrations = yield* Integration.Service
+      const credentials = yield* Credential.Service
+      const integrationID = Integration.ID.make("openai")
+      const methodID = Integration.MethodID.make("chatgpt")
+      const seen: Array<string | undefined> = []
+      const grant = Credential.OAuth.make({ type: "oauth", methodID, access: "access", refresh: "refresh", expires: 1 })
+      yield* integrations.transform((editor) =>
+        editor.method.update({
+          integrationID,
+          method: { id: methodID, type: "oauth", label: "ChatGPT" },
+          authorize: () => Effect.die("unused authorize"),
+          refresh: () => Effect.map(Credential.CurrentProxy, (proxy) => (seen.push(proxy), grant)),
+        }),
+      )
+      yield* credentials.create({ integrationID, value: grant })
+      yield* credentials.create({ integrationID, value: grant, proxy: "http://127.0.0.1:8080" })
+      const connections = (yield* integrations.get(integrationID))?.connections ?? []
+      for (const connection of connections)
+        yield* integrations.connection
+          .resolve(connection)
+          .pipe(Effect.provideService(Credential.CurrentProxy, "http://127.0.0.1:9090"))
+
+      expect(seen.toSorted()).toEqual(["http://127.0.0.1:8080", "http://127.0.0.1:9090"])
+    }),
+  )
+
+  it.effect("finds one saved account whichever is active, and refuses it where only the active one works", () =>
+    Effect.gen(function* () {
+      const integrations = yield* Integration.Service
+      const credentials = yield* Credential.Service
+      const save = (integrationID: Integration.ID, key: string) =>
+        credentials.create({ integrationID, value: Credential.Key.make({ type: "key", key }) })
+      const [anthropic, azure] = [Integration.ID.make("anthropic"), Integration.ID.make("azure")]
+      yield* integrations.transform((editor) => {
+        editor.update(anthropic, () => {})
+        editor.update(azure, () => {})
+      })
+      const first = yield* save(anthropic, "first")
+      const second = yield* save(anthropic, "second")
+      const other = yield* save(azure, "other")
+
+      expect(yield* integrations.connection.pinned(anthropic, first.id)).toMatchObject({ id: first.id })
+      expect(yield* integrations.connection.pinned(anthropic, second.id)).toMatchObject({ id: second.id })
+      expect(yield* integrations.connection.pinned(anthropic, other.id)).toBeUndefined()
+      const refused = yield* integrations.connection.pinned(azure, other.id).pipe(Effect.flip)
+      expect(refused.cause).toBeInstanceOf(IntegrationPin.Refused)
+      expect(refused.message).toBe("azure is set up from its active account, so a session can't use another one")
     }),
   )
 
