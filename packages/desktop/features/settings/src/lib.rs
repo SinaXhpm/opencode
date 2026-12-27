@@ -47,6 +47,7 @@ use types::{PLATFORM_FONT_FAMILY, sanitize_font_name};
 pub const OVERLAY_ID: &str = "dialog.settings";
 pub const PROVIDER_REMOVAL_OVERLAY_ID: &str = "dialog.settings.provider_removal";
 pub const ACCOUNT_BACKUP_OVERLAY_ID: &str = "dialog.settings.account_backup";
+pub const ACCOUNT_EDIT_OVERLAY_ID: &str = "dialog.settings.account_edit";
 pub const WORKTREE_DELETE_OVERLAY_ID: &str = "dialog.settings.worktree_delete";
 pub const ABOUT_NOTICES_OVERLAY_ID: &str = "dialog.settings.about_notices";
 pub use pages::go_usage::OVERLAY_ID as GO_USAGE_OVERLAY_ID;

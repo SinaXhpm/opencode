@@ -2,6 +2,7 @@
 //! with how it connects (API key, account, environment, config) and its accounts or Disconnect,
 //! then the popular providers to connect and Show more providers, which opens the connect list.
 
+mod edit;
 #[cfg(target_arch = "wasm32")]
 pub mod split_bridge;
 mod view;
@@ -27,6 +28,8 @@ pub enum Accounts {
 pub enum Removal {
     Provider { id: String, name: String, description: String },
     Account { credential: String, provider: String, label: String, last: bool, identity: Option<String> },
+    /// A custom provider, from the server's config.
+    Custom { id: String, name: String },
 }
 
 pub enum Event {

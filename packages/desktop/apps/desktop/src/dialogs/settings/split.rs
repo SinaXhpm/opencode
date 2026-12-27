@@ -44,6 +44,7 @@ pub(crate) enum SettingsOverlay {
     ThemePicker,
     ProviderRemoval,
     AccountBackup,
+    AccountEdit,
 }
 
 /// Server/SSE invalidations forwarded to Settings pages once the chunk has loaded.
@@ -181,9 +182,12 @@ fn render_overlay_impl(s: &App, p: &Pal, cx: &mut Cx<App>, which: SettingsOverla
         SettingsOverlay::WorktreeDelete => pages::worktrees::dialog(s, p, cx),
         SettingsOverlay::ProviderRemoval if s.settings_open() => pages::providers::confirmation(s, p, cx),
         SettingsOverlay::AccountBackup if s.settings_open() => pages::backup::dialog(s, p, cx),
-        SettingsOverlay::ProviderRemoval | SettingsOverlay::AccountBackup | SettingsOverlay::GoUsage | SettingsOverlay::ThemePicker => {
-            Vec::new()
-        }
+        SettingsOverlay::AccountEdit if s.settings_open() => pages::account_edit::dialog(s, p, cx),
+        SettingsOverlay::ProviderRemoval
+        | SettingsOverlay::AccountBackup
+        | SettingsOverlay::AccountEdit
+        | SettingsOverlay::GoUsage
+        | SettingsOverlay::ThemePicker => Vec::new(),
     }
 }
 
@@ -214,6 +218,7 @@ fn dismiss_overlay_impl(s: &mut App, tx: &mut Tx, which: SettingsOverlay) {
         }
         SettingsOverlay::ProviderRemoval => pages::providers::step_accounts(s, pages::providers::Event::Cancel, tx),
         SettingsOverlay::AccountBackup => pages::backup::dispatch(s, pages::backup::Event::Cancel, tx),
+        SettingsOverlay::AccountEdit => pages::account_edit::dispatch(s, pages::account_edit::Event::Cancel, tx),
     }
 }
 
@@ -224,7 +229,8 @@ fn key_overlay_impl(s: &mut App, ev: &KeyEvent, tx: &mut Tx, which: SettingsOver
         SettingsOverlay::AboutNotices
         | SettingsOverlay::WorktreeDelete
         | SettingsOverlay::ProviderRemoval
-        | SettingsOverlay::AccountBackup => false,
+        | SettingsOverlay::AccountBackup
+        | SettingsOverlay::AccountEdit => false,
     }
 }
 
@@ -238,6 +244,7 @@ fn on_invalidate_impl(s: &mut App, kind: SettingsInvalidation<'_>) {
         }
         SettingsInvalidation::ConfigUpdated(loc) => {
             pages::extensions::on_config_updated(s);
+            pages::provider_config::on_config_updated(s);
             pages::project_extensions::on_updated(s, loc);
         }
         SettingsInvalidation::PluginUpdated(loc) => {

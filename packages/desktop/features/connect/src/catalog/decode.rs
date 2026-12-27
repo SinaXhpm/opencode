@@ -101,6 +101,7 @@ fn read_integration(sc: &mut JsonScanner<'_>, depth: usize) -> Result<Integratio
                             method: String::new(),
                             status: None,
                             identity: None,
+                            proxy: None,
                         });
                     }
                     Ok(())
@@ -243,8 +244,8 @@ fn read_status(sc: &mut JsonScanner<'_>, depth: usize) -> Result<Option<Connecti
 }
 
 fn read_connection(sc: &mut JsonScanner<'_>, depth: usize) -> Result<Connection, String> {
-    let (mut credential, mut id, mut label, mut method, mut name, mut status, mut identity) =
-        (false, None, None, None, None, None, None);
+    let (mut credential, mut id, mut label, mut method, mut name, mut status, mut identity, mut proxy) =
+        (false, None, None, None, None, None, None, None);
     sc.read_object(depth, |sc, k, d| {
         match k {
             "type" => credential = sc.read_opt_string(d)?.as_deref() == Some("credential"),
@@ -254,9 +255,13 @@ fn read_connection(sc: &mut JsonScanner<'_>, depth: usize) -> Result<Connection,
             "name" => name = sc.read_opt_owned(d)?,
             "status" => status = read_status(sc, d)?,
             "experimental" => {
-                identity = None;
+                (identity, proxy) = (None, None);
                 sc.read_opt_object(d, |sc, ek, ed| {
-                    if ek == "identity" { identity = sc.read_opt_owned(ed)?.filter(|s| !s.is_empty()); } else { sc.skip_value(ed)?; }
+                    match ek {
+                        "identity" => identity = sc.read_opt_owned(ed)?.filter(|s| !s.is_empty()),
+                        "proxy" => proxy = sc.read_opt_owned(ed)?,
+                        _ => sc.skip_value(ed)?,
+                    }
                     Ok(())
                 })?;
             }
@@ -272,8 +277,9 @@ fn read_connection(sc: &mut JsonScanner<'_>, depth: usize) -> Result<Connection,
             method: method.unwrap_or_default(),
             status,
             identity,
+            proxy,
         });
     }
     let name = name.unwrap_or_default();
-    Ok(Connection { credential: false, label: format!("${name}"), id: name, method: String::new(), status, identity: None })
+    Ok(Connection { credential: false, label: format!("${name}"), id: name, method: String::new(), status, identity: None, proxy: None })
 }

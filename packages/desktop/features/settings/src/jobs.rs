@@ -34,6 +34,7 @@ pub enum SettingsJob {
 #[derive(Clone, Debug)]
 pub enum SettingsRequest {
     AccountBackup(crate::pages::backup::Request),
+    ProviderConfig { server: ServerKey, request: crate::pages::provider_config::Request },
     LoadExtensions {
         server: ServerKey,
         active_dir: Option<String>,
@@ -164,6 +165,7 @@ pub enum McpAppsSaveError {
 #[derive(Clone, Debug)]
 pub enum SettingsReply {
     AccountBackup(crate::pages::backup::Reply),
+    ProviderConfig { server: ServerKey, reply: crate::pages::provider_config::Reply },
     ExtensionsLoaded {
         server: ServerKey,
         plugins: Result<Vec<PluginInfo>, ()>,
@@ -435,6 +437,9 @@ pub async fn execute_request(srv: &Server, request: SettingsRequest) -> Settings
             account_write(server, srv.credential_remove(&credential).await, title, description)
         }
         SettingsRequest::AccountBackup(request) => SettingsReply::AccountBackup(crate::pages::backup::execute(srv, request).await),
+        SettingsRequest::ProviderConfig { server, request } => {
+            SettingsReply::ProviderConfig { server, reply: crate::pages::provider_config::execute(srv, request).await }
+        }
         SettingsRequest::RenameAccount { server, credential, label } => {
             account_write(server, srv.credential_rename(&credential, &label).await, String::new(), String::new())
         }
@@ -639,6 +644,7 @@ pub fn apply_reply(host: &mut dyn SettingsHost, reply: SettingsReply, tx: &mut T
             host.sync_catalogs(None);
         }
         SettingsReply::AccountBackup(reply) => crate::pages::backup::apply(host, reply, tx),
+        SettingsReply::ProviderConfig { server, reply } => crate::pages::provider_config::apply(host, server, reply, tx),
         SettingsReply::AccountWriteSettled { server, title, description, result } => {
             let ok = result.is_ok();
             match result {

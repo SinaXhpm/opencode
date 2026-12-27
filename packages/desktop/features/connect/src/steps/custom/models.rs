@@ -584,7 +584,7 @@ pub(super) fn view<H: ConnectHost + 'static>(form: &Form, submit_state: &Submit,
         .on_press(|s: &mut H, tx: &mut Tx| back_to_endpoint(s, tx))
         .build(&kit(p))
         .key("connect-custom-back");
-    let submit_btn = ui::button(t!("rune.connect.custom.submit"), ButtonVariant::Submit)
+    let submit_btn = ui::button(if form.is_saved() { t!("common.save") } else { t!("rune.connect.custom.submit") }, ButtonVariant::Submit)
         .disabled(busy)
         .on_press(|s: &mut H, tx: &mut Tx| submit(s, tx))
         .build(&kit(p))

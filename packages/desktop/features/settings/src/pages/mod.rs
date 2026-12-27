@@ -3,6 +3,7 @@
 //! `.settings-tab-header`, `.settings-tab-body`, sections, lists, rows and their controls.
 
 pub mod about;
+pub mod account_edit;
 pub mod appearance;
 pub mod backup;
 pub mod console_link;
@@ -17,6 +18,7 @@ pub mod plugin_update;
 pub mod project;
 pub mod project_extensions;
 pub mod projects;
+pub mod provider_config;
 pub mod providers;
 pub mod roles;
 mod route;
@@ -65,6 +67,10 @@ pub struct State {
     pub accounts: providers::Accounts,
     /// The Export accounts or Import accounts dialog on Providers.
     pub backup: backup::State,
+    /// An account's Edit dialog on Providers.
+    pub account_edit: account_edit::State,
+    /// The server config's custom providers and provider proxies, for Providers and Proxy.
+    pub provider_config: provider_config::State,
     /// Per-server cached OpenCode Go usage allowance and popover state on Providers (`opencode#68413`).
     pub go_usage: go_usage::State,
     /// Settings search in the rail (`search.rs`).
@@ -107,6 +113,7 @@ impl State {
         self.search.focused = false;
         self.accounts.blur();
         self.backup.blur();
+        self.account_edit.blur();
         self.find.query.focused = false;
         self.fonts.blur();
         self.network.blur();
@@ -149,13 +156,14 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
     let _ = host.settings_pages_mut().shortcuts.capture.step(shortcuts::Event::Cancelled);
     host.settings_pages_mut().blur_fields();
     let key = host.settings_pages().server.key.clone();
-    if page.per_server() && host.is_server_listed(&key) {
+    if (page.per_server() || page == Page::Network) && host.is_server_listed(&key) {
         host.switch_server(&key);
     }
     match &page {
         Page::Providers => {
             host.sync_catalogs(None);
             go_usage::load(host);
+            provider_config::load(host);
         }
         Page::Models => {
             host.sync_catalogs(None);
@@ -173,6 +181,8 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
         Page::Network => {
             let fields = network::Fields::from(host.settings());
             host.settings_pages_mut().network = fields;
+            host.sync_catalogs(None);
+            provider_config::load(host);
         }
         Page::Appearance => {
             let fields = appearance::Fields::from(host.settings());

@@ -27,7 +27,7 @@ use rune_theme_opencode::icons as ic;
 
 #[cfg(target_arch = "wasm32")]
 use super::split_bridge;
-use super::{Accounts, Effect, Event, Removal};
+use super::{Accounts, Effect, Event, Removal, edit};
 use crate::PROVIDER_REMOVAL_OVERLAY_ID;
 use crate::host::{ProviderRow, SettingsHost};
 use crate::jobs::{SettingsJob, SettingsRequest};
@@ -87,6 +87,7 @@ pub(super) fn step_accounts_impl(s: &mut dyn SettingsHost, event: Event, tx: &mu
         match effect {
             Effect::Remove(Removal::Provider { id, name, .. }) => disconnect_provider(s, &id, &name),
             Effect::Remove(Removal::Account { credential, provider, last, .. }) => remove_account(s, &credential, &provider, last, tx),
+            Effect::Remove(Removal::Custom { id, name }) => edit::remove_custom(s, &id, &name),
             Effect::Rename { credential, label } => rename_account(s, credential, label),
         }
     }
@@ -131,6 +132,7 @@ fn rename_key(s: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn removal_copy(target: &Removal) -> (String, String, &'static str) {
     match target {
         Removal::Provider { name, description, .. } => (t!("settings.providers.disconnect.title", provider = name), description.clone(), t!("common.disconnect")),
+        Removal::Custom { name, .. } => edit::removal_copy(name),
         Removal::Account { label, provider, last, identity, .. } => {
             // An identity's sign-in is shared, so removing it signs out everything that uses the identity.
             let description = if let Some(identity) = identity.as_deref().filter(|id| !id.is_empty()) {
@@ -341,8 +343,8 @@ impl<H: SettingsHost + PopupHost + 'static> ProvidersOps for H {
         let OptionsMenuArgs { anchor, provider, name, active, last } = args;
         let anchor_click = anchor.clone();
         dots.menu_button(anchor, move |s: &mut H, tx: &mut Tx| {
-            let Some((cid, clabel, cidentity)) = active.clone() else { return };
-            let menu = build_options_popup_menu(cidentity.as_deref());
+            let (cid, clabel, cidentity) = active.clone().unwrap_or_default();
+            let menu = build_options_popup_menu(&cid, cidentity.as_deref(), &edit::editable(s, &provider, &cid));
             let target = AccountOptionTarget { provider: provider.clone(), name: name.clone(), cid, clabel, last, identity: cidentity };
             popup::open(s, menu, anchor_click.clone(), tx, move |s: &mut H, picked, tx| {
                 handle_options_pick(s, picked, &target, tx);
@@ -389,7 +391,7 @@ impl<H: 'static> ProvidersOps for WasmProvidersOps<'_, H> {
         let anchor_click = anchor.clone();
         split_bridge::wire_menu_button(dots, anchor, Box::new(move |s: &mut dyn Any, tx: &mut Tx| {
             let Some((cid, clabel, cidentity)) = active.clone() else { return };
-            let menu = build_options_popup_menu(cidentity.as_deref());
+            let menu = build_options_popup_menu(&cid, cidentity.as_deref(), &edit::Editable::default());
             let target = AccountOptionTarget { provider: provider.clone(), name: name.clone(), cid, clabel, last, identity: cidentity };
             split_bridge::popup_open(s, menu, anchor_click.clone(), tx, Box::new(move |s: &mut dyn Any, picked: Option<&str>, tx: &mut Tx| {
                 split_bridge::with_settings_host_mut(s, |h| handle_options_pick(h, picked, &target, tx));
@@ -559,6 +561,8 @@ fn connected_row(s: &dyn SettingsHost, ops: &dyn ProvidersOps, p: &Pal, pi: &Pro
     } else if let Some(status) = integration.and_then(|i| i.status.as_deref()) {
         // A sign-in nobody has made yet, such as a company identity's, has no account to carry it.
         Some(sign_in_button(ops, p, &id, status))
+    } else if edit::is_custom(s, &pi.id) {
+        Some(options_menu(ops, p, &pi.id, &pi.name, None, false))
     } else if can_disconnect {
         Some(ops.wire_disconnect(button(t!("common.disconnect"), ButtonVariant::GhostMuted), id, pi.name.clone()).build(&kit(p)))
     } else {
@@ -607,9 +611,7 @@ fn account_menu(s: &dyn SettingsHost, ops: &dyn ProvidersOps, p: &Pal, provider:
     }
     let label = active.as_ref().map(|a| a.1.clone()).unwrap_or_default();
     let accounts_anchor = format!("settings-provider-accounts-{provider}");
-    let options_anchor = format!("settings-provider-options-{provider}");
     let accounts_open = ops.menu_open(&accounts_anchor);
-    let options_open = ops.menu_open(&options_anchor);
     let active_id = active.as_ref().map(|a| a.0.clone());
     let account_list = sorted_account_list(integration);
     let trigger_face = accounts_trigger_face(p, &accounts_anchor, label, accounts_open);
@@ -617,13 +619,17 @@ fn account_menu(s: &dyn SettingsHost, ops: &dyn ProvidersOps, p: &Pal, provider:
         trigger_face,
         AccountsMenuArgs { anchor: accounts_anchor, account_list, active_id, has_identity, add_id: id.to_owned(), provider_name: name.to_owned() },
     );
-    let options_label = t!("dialog.provider.accounts.options", account = active.as_ref().map(|a| a.1.as_str()).unwrap_or_default());
-    let dots_face = dots_menu_button_face(p, &options_anchor, options_label, 32.0, options_open);
-    let dots = ops.wire_options_menu(
-        dots_face,
-        OptionsMenuArgs { anchor: options_anchor, provider: provider.to_owned(), name: name.to_owned(), active, last: accounts.len() == 1 },
-    );
+    let dots = options_menu(ops, p, provider, name, active, accounts.len() == 1);
     row().key("settings-provider-account-actions").gap(0.0).center_y().child(trigger).child(dots)
+}
+
+/// The row's `⋯`: the options of the account in use, and of a custom provider with or without one.
+#[inline(never)]
+fn options_menu(ops: &dyn ProvidersOps, p: &Pal, provider: &str, name: &str, active: Option<(String, String, Option<String>)>, last: bool) -> El {
+    let anchor = format!("settings-provider-options-{provider}");
+    let label = t!("dialog.provider.accounts.options", account = active.as_ref().map_or(name, |a| a.1.as_str()));
+    let dots = dots_menu_button_face(p, &anchor, label, 32.0, ops.menu_open(&anchor));
+    ops.wire_options_menu(dots, OptionsMenuArgs { anchor, provider: provider.to_owned(), name: name.to_owned(), active, last })
 }
 
 #[inline(never)]
@@ -655,13 +661,16 @@ fn build_accounts_popup_menu(account_list: &[(String, String)], active_id: Optio
 }
 
 #[inline(never)]
-fn build_options_popup_menu(cidentity: Option<&str>) -> Menu {
+fn build_options_popup_menu(cid: &str, cidentity: Option<&str>, more: &edit::Editable) -> Menu {
     let mut menu = Menu::new(t!("common.moreOptions")).align(Align::End).gap(6.0);
+    if cid.is_empty() {
+        return more.below(menu, false);
+    }
     // An identity's sign-in is shared, and its label with it.
     if cidentity.is_none_or(str::is_empty) {
-        menu = menu.item(Item::new("rename", t!("common.rename")));
+        menu = more.account_item(menu).item(Item::new("rename", t!("common.rename")));
     }
-    menu.item(Item::new("remove", t!("dialog.provider.accounts.remove")))
+    more.below(menu.item(Item::new("remove", t!("dialog.provider.accounts.remove"))), true)
 }
 
 #[inline(never)]
@@ -704,7 +713,8 @@ fn handle_options_pick(s: &mut dyn SettingsHost, picked: Option<&str>, t: &Accou
             }),
             tx,
         ),
-        _ => {}
+        Some(other) => edit::pick(s, other, &t.cid, &t.provider, &t.name, tx),
+        None => {}
     }
 }
 

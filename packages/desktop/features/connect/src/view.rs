@@ -190,7 +190,7 @@ pub fn picker_key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> boo
 pub fn title(host: &dyn ConnectHost) -> String {
     let Some(open) = host.connect().dialog() else { return String::new() };
     if open.dialog.custom().is_some() {
-        return opencode_i18n::t!("rune.connect.custom.title").into();
+        return crate::custom::edit::title(open).into();
     }
     let Some(p) = open.dialog.provider() else {
         return match open.dialog.group.as_deref() {
@@ -356,7 +356,7 @@ fn header<H: ConnectHost + 'static>(s: &H, open: &Open, p: &Pal, frame: Frame) -
             None => build_picker_header(p, close),
         },
         Frame::Custom => {
-            let custom_title = opencode_i18n::t!("rune.connect.custom.title");
+            let custom_title = crate::custom::edit::title(open);
             let on_models = open.dialog.custom_step() == Some(crate::custom::Step::Models);
             let busy = open.dialog.custom().is_some_and(crate::custom::Submit::busy);
             let mut crumbs = vec![root_crumb((!open.dialog.standalone).then_some(BackTarget::Picker))];

@@ -50,7 +50,7 @@ rune_register::register!(crate::stories::STORY_LIST: crate::stories::Story = [
 fn providers_with_accounts(s: &mut App) {
     use crate::connect::catalog::ProviderInfo;
     use opencode_kit::integration::{Connection, Integration};
-    let account = |id: &str, label: &str| Connection { credential: true, id: id.into(), label: label.into(), method: "oauth".into(), status: None, identity: None };
+    let account = |id: &str, label: &str| Connection { credential: true, id: id.into(), label: label.into(), method: "oauth".into(), status: None, identity: None, proxy: None };
     let integration = |id: &str, name: &str, connections| Integration { id: id.into(), name: name.into(), connections, ..Default::default() };
     let provider = |id: &str, name: &str, via: Option<&str>| ProviderInfo { id: id.into(), name: name.into(), integration: via.map(str::to_owned) };
     s.seed_catalogs(
@@ -75,7 +75,7 @@ fn mcp_with_credential(s: &mut App) -> String {
         id: "mcp_test".into(),
         name: "Test MCP".into(),
         methods: vec![Method { kind: MethodKind::Oauth, id: Some("mcp_test".into()), label: Some("Test MCP".into()), form: vec![] }],
-        connections: vec![Connection { credential: true, id: "cred-mcp".into(), label: "Personal".into(), method: "oauth".into(), status: None, identity: None }],
+        connections: vec![Connection { credential: true, id: "cred-mcp".into(), label: "Personal".into(), method: "oauth".into(), status: None, identity: None, proxy: None }],
         source: Some("mcp".into()),
         ..Default::default()
     };

@@ -497,6 +497,8 @@ const CUSTOM_ROWS: &[Row] = &[
     (Page::Network, "settings-proxy-address", key!("rune.settings.network.row.address.title"), None, Some(key!("rune.settings.network.row.address.description")), "proxy http https port socks vpn corporate firewall"),
     #[cfg(not(target_arch = "wasm32"))]
     (Page::Network, "settings-proxy-bypass", key!("rune.settings.network.row.bypass.title"), None, Some(key!("rune.settings.network.row.bypass.description")), "proxy bypass exclude no_proxy direct hosts"),
+    #[cfg(not(target_arch = "wasm32"))]
+    (Page::Network, "settings-proxy-own", key!("rune.settings.network.own.title"), None, Some(key!("rune.settings.network.own.description")), "proxy provider account per own anthropic claude openai chatgpt copilot"),
     (Page::Servers, "settings-shell", key!("settings.general.row.shell.title"), None, Some(key!("settings.general.row.shell.description")), "bash zsh powershell"),
 ];
 

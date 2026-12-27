@@ -4,6 +4,8 @@
 //! The address comes first and the rest follows from it: with no address there is no proxy, so the
 //! two switches and the bypass list stay out of the way until there is one.
 
+pub mod own;
+
 use net_trust::proxy::Problem;
 use opencode_i18n::{key, t};
 use opencode_ui::palette::Pal;
@@ -19,22 +21,25 @@ use crate::{Settings, list, setting, setting_with};
 const ADDRESS_PLACEHOLDER: &str = "http://127.0.0.1:8080";
 const BYPASS_PLACEHOLDER: &str = "example.com, intranet.local";
 
-/// Network's two fields, as typed.
+/// The page's fields, as typed.
 #[derive(Default)]
 pub struct Fields {
     pub address: TextEdit,
     pub bypass: TextEdit,
+    /// The proxies of the providers and their accounts.
+    pub own: own::Fields,
 }
 
 impl Fields {
     /// The fields for the saved proxy.
     pub fn from(s: &Settings) -> Fields {
-        Fields { address: TextEdit::new(&s.proxy.address), bypass: TextEdit::new(&s.proxy.bypass) }
+        Fields { address: TextEdit::new(&s.proxy.address), bypass: TextEdit::new(&s.proxy.bypass), own: own::Fields::default() }
     }
 
     pub fn blur(&mut self) {
         self.address.focused = false;
         self.bypass.focused = false;
+        self.own.blur();
     }
 }
 
@@ -133,7 +138,7 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
         ));
     }
     let card = list(p, "network-list", super::rows(s, p, 20.0, rows));
-    page(p, "settings-network-page", header(p, t!("rune.settings.network.title"), t!("rune.settings.network.description")), card)
+    page(p, "settings-network-page", header(p, t!("rune.settings.network.title"), t!("rune.settings.network.description")), col().w_full().gap(32.0).child(card).children(own::view(s, p)))
 }
 
 /// The address row's description, then what the address turns into or what is wrong with it once

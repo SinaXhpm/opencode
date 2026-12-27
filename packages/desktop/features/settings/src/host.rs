@@ -15,7 +15,7 @@ pub use dto::{
     ProviderRow, ServerEntry, ServerKind,
 };
 
-use opencode_kit::integration::{Integration, McpServer};
+use opencode_kit::integration::{CustomProvider, Integration, McpServer};
 use opencode_kit::model::{Project, SessionInfo};
 use opencode_kit::servers::ServerKey;
 use opencode_servers::health::Health;
@@ -243,6 +243,8 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
         Vec::new()
     }
     fn open_connect(&mut self, _provider: Option<&str>, _from_settings: bool, _tx: &mut Tx) {}
+    /// Opens the custom provider form on a saved provider.
+    fn edit_custom_provider(&mut self, _provider: &CustomProvider, _tx: &mut Tx) {}
     fn models(&self) -> &[Model] {
         &[]
     }

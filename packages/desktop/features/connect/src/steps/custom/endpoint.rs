@@ -199,7 +199,7 @@ pub(super) fn view<H: ConnectHost + 'static>(form: &Form, busy: bool, p: &Pal) -
             placeholder: t!("rune.connect.custom.id.placeholder"),
             code: true,
             secure: false,
-            busy,
+            busy: busy || form.is_saved(),
             error: form.errors.get(&ErrorKey::Id).map(|e| e.message()),
         },
         |s| s.connect_mut().custom_id_mut(),
@@ -234,7 +234,7 @@ pub(super) fn view<H: ConnectHost + 'static>(form: &Form, busy: bool, p: &Pal) -
             key: "connect-custom-key",
             err_key: "connect-custom-key-err",
             label: t!("rune.connect.custom.apiKey.label"),
-            hint: Some(t!("rune.connect.custom.apiKey.hint")),
+            hint: Some(if form.is_saved() { t!("rune.connect.custom.edit.apiKey.hint") } else { t!("rune.connect.custom.apiKey.hint") }),
             placeholder: t!("provider.connect.apiKey.placeholder"),
             code: false,
             secure: true,
@@ -250,7 +250,7 @@ pub(super) fn view<H: ConnectHost + 'static>(form: &Form, busy: bool, p: &Pal) -
         .px(8.0)
         .pb(12.0)
         .gap(16.0)
-        .child(crate::steps::step_text(p, t!("rune.connect.custom.description").into()))
+        .child(crate::steps::step_text(p, if form.is_saved() { t!("rune.connect.custom.edit.description") } else { t!("rune.connect.custom.description") }.into()))
         .child(protocol_group::<H>(p, form.package, busy))
         .child(row().w_full().gap(12.0).child(name_field).child(id_field))
         .child(url_field)

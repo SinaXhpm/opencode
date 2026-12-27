@@ -311,6 +311,11 @@ impl SettingsHost for App {
         split::on_wordmark_tick(self, now, letters);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn edit_custom_provider(&mut self, provider: &opencode_kit::integration::CustomProvider, tx: &mut Tx) {
+        crate::connect::custom::edit::open(self, provider, tx);
+    }
+
     fn sync_catalogs(&mut self, dir: Option<&str>) {
         App::sync_catalogs(self, dir.map(str::to_owned));
     }

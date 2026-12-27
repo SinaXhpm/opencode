@@ -247,6 +247,9 @@ pub(crate) fn apply_catalog(host: &mut dyn ConnectHost, reply_server: &ServerKey
 /// Applies a `CustomCreated` reply, keeping `run.rs` compact.
 pub(crate) fn apply_created(host: &mut dyn ConnectHost, reply_server: &ServerKey, session: u32, attempt: u32, result: Result<(), Box<str>>, tx: &mut Tx) {
     let matches = host.connect().dialog().is_some_and(|o| host.same_peer_key(&o.server, reply_server));
+    if matches && result.is_ok() && crate::custom::edit::finish(host, reply_server, session, tx) {
+        return;
+    }
     if matches {
         crate::connect_event(host, Event::CustomSaveResult { session, attempt, result: result.map_err(String::from) }, tx);
     } else if result.is_ok() {

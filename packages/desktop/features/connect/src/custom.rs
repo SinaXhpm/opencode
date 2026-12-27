@@ -7,6 +7,8 @@ use opencode_kit::integration::{CatalogModel, CustomDiscoveryInput, CustomProvid
 use rune::TextEdit;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+pub mod edit;
+
 /// Synthetic picker row identifier for opening the custom provider form.
 pub const ROW_ID: &str = "__custom__";
 
@@ -186,6 +188,8 @@ pub enum IdMode {
     #[default]
     FollowName,
     Manual,
+    /// A saved provider's, which doesn't change.
+    Saved,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -441,7 +445,7 @@ impl Form {
             errors.insert(ErrorKey::Id, FieldError::Required);
         } else if !is_valid_id(id) {
             errors.insert(ErrorKey::Id, FieldError::IdInvalid);
-        } else if taken.contains(id) {
+        } else if !self.is_saved() && taken.contains(id) {
             errors.insert(ErrorKey::Id, FieldError::IdTaken);
         }
         let base_url = self.base_url.text.trim();
@@ -545,6 +549,7 @@ impl Form {
         }
         let api_key = self.api_key.text.trim();
         Ok(CustomProviderInput {
+            update: self.is_saved(),
             id: self.id.text.trim().to_owned(),
             name: self.name.text.trim().to_owned(),
             package: self.package.as_str(),

@@ -9,6 +9,10 @@ use serde_json::{Value, json};
 
 use crate::client::{Server, encode_component};
 
+mod provider_config;
+
+pub use provider_config::{AccountChange, CustomProvider, takes_account_proxy};
+
 /// One integration as the server lists it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Integration {
@@ -101,6 +105,8 @@ pub struct Connection {
     /// Experimental: the configured identity this sign-in belongs to (`experimental.identity`),
     /// shared by every provider and MCP server that uses it.
     pub identity: Option<String>,
+    /// Experimental: the proxy the account's own requests go through (`experimental.proxy`).
+    pub proxy: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -274,10 +280,11 @@ fn parse_connection(v: &Value) -> Connection {
     let status = connection_status(&v["status"]);
     if credential {
         let identity = s(&v["experimental"], "identity").filter(|id| !id.is_empty());
-        return Connection { credential, id: s(v, "id").unwrap_or_default(), label: s(v, "label").unwrap_or_default(), method: s(v, "method").unwrap_or_default(), status, identity };
+        let proxy = s(&v["experimental"], "proxy");
+        return Connection { credential, id: s(v, "id").unwrap_or_default(), label: s(v, "label").unwrap_or_default(), method: s(v, "method").unwrap_or_default(), status, identity, proxy };
     }
     let name = s(v, "name").unwrap_or_default();
-    Connection { credential, label: format!("${name}"), id: name, method: String::new(), status, identity: None }
+    Connection { credential, label: format!("${name}"), id: name, method: String::new(), status, identity: None, proxy: None }
 }
 
 fn connection_status(v: &Value) -> Option<ConnectionStatus> {
@@ -583,7 +590,8 @@ impl Server {
     }
 
     /// Adds a custom OpenAI- or Anthropic-compatible provider to global config and stores its
-    /// optional API key as a credential (`POST /api/experimental/provider/custom`).
+    /// optional API key as a credential (`POST /api/experimental/provider/custom`), or replaces a
+    /// saved one's settings when `input.update` is set (`PUT`).
     pub async fn create_custom_provider(&self, dir: Option<&str>, input: &CustomProviderInput) -> Result<(), String> {
         let mut body = serde_json::Map::with_capacity(8);
         body.insert("id".into(), Value::String(input.id.clone()));
@@ -626,7 +634,13 @@ impl Server {
                 .collect();
             body.insert("models".into(), Value::Array(models));
         }
-        let path = format!("/api/experimental/provider/custom{}", location_query(dir));
+        let query = location_query(dir);
+        if input.update {
+            body.remove("id");
+            let path = format!("/api/experimental/provider/custom/{}{query}", encode_component(&input.id));
+            return self.call("PUT", &path, Some(Value::Object(body))).await.map(|_| ());
+        }
+        let path = format!("/api/experimental/provider/custom{query}");
         self.call("POST", &path, Some(Value::Object(body))).await.map(|_| ())
     }
 
@@ -674,6 +688,8 @@ pub struct CustomProviderModel {
 /// Payload for `POST /api/experimental/provider/custom`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CustomProviderInput {
+    /// Replaces the saved provider `id` rather than adding one; without a key it keeps the one in use.
+    pub update: bool,
     pub id: String,
     pub name: String,
     pub package: &'static str,

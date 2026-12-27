@@ -169,6 +169,14 @@ struct CachedSettings {
 
 static SETTINGS_CACHE: Mutex<Option<CachedSettings>> = Mutex::new(None);
 
+/// The settings the app starts with. Applies their proxy, which this process keeps until it exits,
+/// before the first agent or sidecar reads it.
+pub(crate) fn load_launch_settings() -> Settings {
+    let settings = load_cached_settings();
+    net_trust::proxy::configure(settings.proxy.config());
+    settings
+}
+
 /// Loads persisted `Settings`, reusing the cached parse across launch callers
 /// (`launch_renderer`, `launch_families`, `launch_color_scheme`, `saved_mac_titlebar`,
 /// `warm_launch_theme`, and `App::load_live`) whenever the three backing raw JSON entries in
