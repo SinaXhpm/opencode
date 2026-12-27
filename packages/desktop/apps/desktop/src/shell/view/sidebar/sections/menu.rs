@@ -25,7 +25,7 @@ fn move_menu(s: &App, except: Option<&str>) -> Option<Menu> {
     if others.is_empty() {
         return None;
     }
-    Some(others.into_iter().fold(Menu::new(t!("rune.sections.moveTo")).min_width(160.0), |m, x| m.item(Item::new(format!("sec:in:{}", x.id), x.name.clone()))))
+    Some(others.into_iter().fold(Menu::new(t!("rune.sections.moveTo")).min_width(160.0), |m, x| m.item(color::swatch(Item::new(format!("sec:in:{}", x.id), x.name.clone()), x.color))))
 }
 
 /// A right-click on tab `uid`.
@@ -110,7 +110,7 @@ fn add_to(s: &App, uid: &str, keys: Vec<String>) -> Menu {
     if !doc.sections.is_empty() {
         sub = sub.separator();
         for x in &doc.sections {
-            sub = sub.item(Item::new(format!("sec:in:{}", x.id), x.name.clone()).checked(own == Some(x.id.as_str())));
+            sub = sub.item(color::swatch(Item::new(format!("sec:in:{}", x.id), x.name.clone()), x.color).checked(own == Some(x.id.as_str())));
         }
     }
     if own.is_some() {
@@ -192,8 +192,8 @@ pub(super) fn recent_header(s: &mut App, id: &str, collapsed: bool, at: PopupAnc
     let menu = Menu::new(section.name.clone())
         .min_width(192.0)
         .item(Item::new("rename", t!("rune.sections.rename")))
-        .item(Item::new("toggle", if collapsed { t!("rune.sections.expand") } else { t!("rune.sections.collapse") }))
-        .item(Item::new("remove", t!("rune.sections.remove")));
+        .item(Item::new("toggle", if collapsed { t!("rune.sections.expand") } else { t!("rune.sections.collapse") }));
+    let menu = color::submenu(menu, section.color).item(Item::new("remove", t!("rune.sections.remove")));
     tx.instant();
     let id = id.to_owned();
     popup::open(s, menu, at, tx, move |s: &mut App, picked, tx| {
@@ -202,7 +202,8 @@ pub(super) fn recent_header(s: &mut App, id: &str, collapsed: bool, at: PopupAnc
             Some("rename") => sec::start_rename(s, &id, tx),
             Some("toggle") => sec::sessions::fold(s, &id),
             Some("remove") => sec::remove_section(s, &id, tx),
-            _ => {}
+            Some(other) => color::pick(s, &id, other),
+            None => {}
         }
     });
 }
@@ -214,7 +215,8 @@ pub(super) fn header(s: &mut App, id: &str, at: PopupAnchor, tx: &mut Tx) {
     let menu = Menu::new(section.name.clone())
         .min_width(192.0)
         .item(Item::new("rename", t!("rune.sections.rename")))
-        .item(Item::new("toggle", if section.collapsed { t!("rune.sections.expand") } else { t!("rune.sections.collapse") }))
+        .item(Item::new("toggle", if section.collapsed { t!("rune.sections.expand") } else { t!("rune.sections.collapse") }));
+    let menu = color::submenu(menu, section.color)
         .item(Item::new("remove", t!("rune.sections.remove")))
         .separator()
         .item(Item::new("close", plural!("rune.sections.closeAll", open.len())).enabled(!open.is_empty()));
@@ -227,7 +229,8 @@ pub(super) fn header(s: &mut App, id: &str, at: PopupAnchor, tx: &mut Tx) {
             Some("toggle") => sec::toggle(s, &id, tx),
             Some("remove") => sec::remove_section(s, &id, tx),
             Some("close") => sec::close_tabs(s, &open, tx),
-            _ => {}
+            Some(other) => color::pick(s, &id, other),
+            None => {}
         }
     });
 }
@@ -247,7 +250,7 @@ pub(super) fn project_group(s: &mut App, id: &str, at: PopupAnchor, tx: &mut Tx)
         .filter(|t| !t.is_draft() && matches!(crate::view::tab_strip::status(s, t), Some(TabItemStatus::Unread | TabItemStatus::Failed)))
         .map(|t| (t.server.clone(), SharedStr::from(t.id.as_str())))
         .collect();
-    let section = sec::Section { id: id.to_owned(), name: name.clone(), collapsed, members: uids.clone() };
+    let section = sec::Section { id: id.to_owned(), name: name.clone(), color: None, collapsed, members: uids.clone() };
     let project = super::header::group_project(s, &section, &tabs);
     let (server, place) = match super::header::group_place(s, &section, &tabs, project) {
         Some((server, place)) => (server, Some(place)),

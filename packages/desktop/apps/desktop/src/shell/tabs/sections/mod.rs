@@ -6,6 +6,7 @@
 //! draft leaves its section, and a section left empty goes. A closed session stays in its section,
 //! which the Recent sidebar lists too (`sessions`).
 
+mod color;
 mod old_groups;
 mod ops;
 pub mod sessions;
@@ -19,6 +20,7 @@ use opencode_kernel::{EscapeLayer, Feature, KernelBuilder, OverlayKind, OverlayR
 use rune::{KeyEvent, Live as RuneLive, ScrollPos, Tx};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+pub use color::recolor;
 pub use model::{Doc, Drop, Entry, Laid, Section};
 pub use opencode_runtime::sections::{drag, model, naming, select};
 pub use ops::{
@@ -527,6 +529,7 @@ pub fn restore(s: &mut App) {
             old_groups::mark_tab_groups(&ns, old);
         }
     }
+    doc.color_rest();
     let uids: Vec<String> = s.tabs.iter().map(Tab::uid).collect();
     let strings = |key: &str| -> Vec<String> {
         own.as_ref().and_then(|v| v[key].as_array()).map(|a| a.iter().filter_map(|f| f.as_str().map(str::to_owned)).collect()).unwrap_or_default()
@@ -597,7 +600,9 @@ fn prune_live_rects(s: &App) {
 }
 
 pub(crate) fn update(s: &mut App, f: impl FnOnce(&mut Doc)) {
-    f(&mut state_mut(s).doc);
+    let doc = &mut state_mut(s).doc;
+    f(doc);
+    doc.color_rest();
     prune_live_rects(s);
     save(s);
 }

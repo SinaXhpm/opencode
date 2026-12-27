@@ -16,6 +16,7 @@
 #![deny(unsafe_code)]
 
 mod split;
+pub(super) use split::group_colors;
 
 use rune::{El, Icon};
 

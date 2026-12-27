@@ -28,7 +28,7 @@ use crate::tabs::pins::{self, HiddenMark, PinColor, PinGroup, PinItem, PinRef};
 
 /// Group marker colors matching `pinned-area.css` (`--pinned-group-bg` / `--pinned-group-border`)
 /// and `tab-groups.css` (`--tab-group-pill-border`).
-fn group_colors(c: PinColor, dark: bool) -> (Color, Color, Color) {
+pub(in crate::shell::view::sidebar) fn group_colors(c: PinColor, dark: bool) -> (Color, Color, Color) {
     use rune::{oklch, oklcha};
     let (h, bd, bl) = match c {
         PinColor::Blue => (254.0, 0.12, 0.11),

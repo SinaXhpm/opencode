@@ -145,11 +145,12 @@ pub(super) fn group_place(s: &App, section: &Section, tabs: &[usize], project: O
 pub(super) fn preview_header(s: &App, p: &Pal, section: &Section, tabs: &[usize], lifted: bool) -> El {
     let collapsed = section.collapsed;
     let group = sec::model::is_group(&section.id);
-    let label = section_head::label(section.name.clone(), if lifted { p.text } else { section_head::heading_ink(p) }, group);
+    let square = color::square(p, section.color);
+    let label = section_head::label(section.name.clone(), if lifted { p.text } else { section_head::heading_ink(p) }, group || square.is_some());
     let status = collapsed.then(|| mark(s, tabs)).flatten();
     let slot = end_slot(p, status, false);
     row().key("head").w_full().h(H).pl(section_head::PAD_START).pr(4.0).gap(section_head::GAP).center_y().radius(section_head::RADIUS).motion(super::GLIDE)
-        .children(group.then(|| group_avatar(s, p, section, group_project(s, section, tabs)))).child(label).children(section_head::folded_count(s, p, collapsed, tabs.len())).child(el().grow(1.0))
+        .children(group.then(|| group_avatar(s, p, section, group_project(s, section, tabs)))).children(square).child(label).children(section_head::folded_count(s, p, collapsed, tabs.len())).child(el().grow(1.0))
         .child(section_head::tail(slot))
 }
 
@@ -224,6 +225,7 @@ pub(super) fn header(s: &App, p: &Pal, section: &Section, tabs: &[usize], hidden
     if let Some(field) = editing {
         return with_prefixed_key("sec-head-", &section.id, |head_key| {
             header_shell(p, section, count, &hd, true, head_key)
+                .children(color::square(p, section.color).map(|e| e.ml(section_head::PAD_START)))
                 .child(name_field(p, field, section_head::PAD_START, section_head::RADIUS))
         });
     }
@@ -244,7 +246,7 @@ pub(super) fn header(s: &App, p: &Pal, section: &Section, tabs: &[usize], hidden
     hash_env(p, &mut h);
     (
         (icons_ver, project_key),
-        (section.id.as_str(), section.name.as_str(), collapsed, collapsed.then_some(count)),
+        (section.id.as_str(), section.name.as_str(), section.color, collapsed, collapsed.then_some(count)),
         (status, hidden_sec, s.settings.new_navigation.show_count),
         (section.id == sec::model::GROUP).then(|| crate::start_location::no_project(s)),
         (hd.direct, hd.member, hd.dissolving, shift_bits),
@@ -255,7 +257,8 @@ pub(super) fn header(s: &App, p: &Pal, section: &Section, tabs: &[usize], hidden
     with_prefixed_key("sec-head-", &section.id, |head_key| {
         rune::memo(head_key, ver, || {
             let head = header_shell(p, section, count, &hd, target || hidden_sec, head_key);
-            let label = section_head::heading(section.name.clone(), if target { p.text } else { section_head::heading_ink(p) }, (!target).then_some(p.muted), group);
+            let square = color::square(p, section.color);
+            let label = section_head::heading(section.name.clone(), if target { p.text } else { section_head::heading_ink(p) }, (!target).then_some(p.muted), group || square.is_some());
             let action = match group.then(|| group_place(s, section, tabs, project)).flatten() {
                 Some((server, place)) => Some(project_head::new_button(p, super::row::SLOT, server, place)),
                 None => (!group).then(|| remove_button(p, &section.id)),
@@ -268,7 +271,7 @@ pub(super) fn header(s: &App, p: &Pal, section: &Section, tabs: &[usize], hidden
             let avatar = group.then(|| group_avatar(s, p, section, project));
             let (wash, ring) = target_tint(p, hd.direct, hd.member).unwrap_or((Color::TRANSPARENT, 0.0));
             let head = head.pl(section_head::PAD_START).pr(section_head::PAD_END).gap(section_head::GAP)
-                .children(avatar).child(label).children(section_head::folded_count(s, p, collapsed, count)).child(el().grow(1.0))
+                .children(avatar).children(square).child(label).children(section_head::folded_count(s, p, collapsed, count)).child(el().grow(1.0))
                 .child(end);
             wire_header_actions(head.fill(wash).box_shadow(Pal::ring_in(p.accent.alpha(ring))), &section.id)
         })
@@ -281,17 +284,18 @@ pub(super) fn header(s: &App, p: &Pal, section: &Section, tabs: &[usize], hidden
 /// removes it (its sessions go back to the list) and a right-click opens its menu.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn recent(s: &App, p: &Pal, key: &str, id: &str, name: &str, collapsed: bool, count: usize, status: Option<TabItemStatus>) -> El {
+    let color = sec::state(s).doc.get(id).and_then(|x| x.color);
     let editing = sec::state(s).naming.editing().filter(|(cur, _)| *cur == id).map(|(_, field)| field);
     if let Some(field) = editing {
         let head = section_head::motion(row().key(key).role("button").label(if collapsed { format!("{name} ({count})") } else { name.to_owned() }).expanded(!collapsed)
             .w_full().h(H).center_y().radius(section_head::RADIUS).focus_inset(p));
-        return head.child(name_field(p, field, section_head::PAD_START, section_head::RADIUS));
+        return head.children(color::square(p, color).map(|e| e.ml(section_head::PAD_START))).child(name_field(p, field, section_head::PAD_START, section_head::RADIUS));
     }
     let shown_status = status.filter(|_| collapsed);
     let mut h = DefaultHasher::new();
     1u8.hash(&mut h);
     hash_env(p, &mut h);
-    (key, id, name, collapsed, collapsed.then_some(count), shown_status, s.settings.new_navigation.show_count).hash(&mut h);
+    (key, id, name, color, collapsed, collapsed.then_some(count), shown_status, s.settings.new_navigation.show_count).hash(&mut h);
     let ver = h.finish();
     rune::memo(key, ver, || {
         let head = section_head::motion(row().key(key).role("button").label(if collapsed { format!("{name} ({count})") } else { name.to_owned() }).expanded(!collapsed)
@@ -299,8 +303,11 @@ pub(crate) fn recent(s: &App, p: &Pal, key: &str, id: &str, name: &str, collapse
         let slot = removable_end_slot(p, id, shown_status);
         let id: Rc<str> = Rc::from(id);
         let (toggle_id, rename_id, menu_id) = (Rc::clone(&id), Rc::clone(&id), id);
+        let square = color::square(p, color);
+        let lead = square.is_some();
         head.hover(p.hover).pl(section_head::PAD_START).pr(section_head::PAD_END).gap(section_head::GAP)
-            .child(section_head::heading(name.to_owned(), section_head::heading_ink(p), Some(p.muted), false))
+            .children(square)
+            .child(section_head::heading(name.to_owned(), section_head::heading_ink(p), Some(p.muted), lead))
             .children(section_head::folded_count(s, p, collapsed, count))
             .child(el().grow(1.0))
             .child(section_head::tail(slot))

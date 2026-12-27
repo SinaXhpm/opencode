@@ -7,6 +7,7 @@
 //! `converted`, so an older build still finds its groups.
 
 use opencode_kit::servers::{ServerKey, TabKey};
+use opencode_runtime::pins::PinColor;
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
 
@@ -38,7 +39,7 @@ pub(super) fn convert(doc: &mut Doc) -> Option<Value> {
         }
         match doc.sections.iter_mut().find(|s| s.name.trim().eq_ignore_ascii_case(name.trim())) {
             Some(sec) => sec.members.extend(members),
-            None => doc.sections.push(Section { id: crate::windows::store::new_id(), name: name.to_owned(), collapsed: false, members }),
+            None => doc.sections.push(Section { id: crate::windows::store::new_id(), name: name.to_owned(), color: PinColor::parse(group["color"].as_str()), collapsed: false, members }),
         }
     }
     Some(old)
@@ -121,7 +122,7 @@ pub(super) fn convert_tab_groups(doc: &mut Doc, ns: &str, tabs: &[Tab]) -> Optio
     pending.sort_unstable_by_key(|g| (g.0, g.1));
 
     let mut added = false;
-    for (_, _, name, collapsed, members) in pending {
+    for (_, idx, name, collapsed, members) in pending {
         let trimmed = name.trim();
         if !trimmed.is_empty()
             && let Some(sec) = doc
@@ -139,6 +140,7 @@ pub(super) fn convert_tab_groups(doc: &mut Doc, ns: &str, tabs: &[Tab]) -> Optio
             doc.sections.push(Section {
                 id: crate::windows::store::new_id(),
                 name: section_name,
+                color: PinColor::parse(manual_groups[idx]["color"].as_str()),
                 collapsed,
                 members,
             });

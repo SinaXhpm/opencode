@@ -13,6 +13,8 @@ use std::collections::{HashMap, HashSet};
 use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
 
+use crate::pins::PinColor;
+
 /// Minimum size on both sides before building a transient SipHash index.
 pub(super) const INDEX_THRESHOLD: usize = 8;
 
@@ -95,11 +97,13 @@ impl SectionStyle {
     }
 }
 
-/// A section: its name, whether it's folded, and its tabs (`Tab::uid`) in the order it shows them.
+/// A section: its name and color, whether it's folded, and its tabs (`Tab::uid`) in the order it
+/// shows them. A project's group has no color.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Section {
     pub id: String,
     pub name: String,
+    pub color: Option<PinColor>,
     pub collapsed: bool,
     pub members: Vec<String>,
 }
@@ -120,7 +124,7 @@ impl Doc {
                         let id = s["id"].as_str()?.to_owned();
                         let members: Vec<String> = s["tabs"].as_array()?.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect();
                         let name = s["name"].as_str().unwrap_or_default().to_owned();
-                        Some(Section { id, name, collapsed: s["collapsed"].as_bool().unwrap_or(false), members })
+                        Some(Section { id, name, color: PinColor::parse(s["color"].as_str()), collapsed: s["collapsed"].as_bool().unwrap_or(false), members })
                     })
                     .filter(|s| !s.members.is_empty())
                     .collect()
@@ -132,7 +136,7 @@ impl Doc {
     }
 
     pub fn to_json(&self) -> Value {
-        let sections: Vec<Value> = self.sections.iter().map(|s| json!({ "id": s.id, "name": s.name, "collapsed": s.collapsed, "tabs": s.members })).collect();
+        let sections: Vec<Value> = self.sections.iter().map(|s| json!({ "id": s.id, "name": s.name, "color": s.color.map(PinColor::name), "collapsed": s.collapsed, "tabs": s.members })).collect();
         json!({ "v": 2, "sections": sections })
     }
 
@@ -501,7 +505,7 @@ pub fn regroup(items: &mut Vec<Item>, g: &Grouping) {
             None => loose.iter().filter(|u| g.group_of(u) == id).cloned().collect(),
         };
         if !members.is_empty() {
-            kept.push(Item::Section(Section { id: id.clone(), name: name.clone(), collapsed: folded.contains(id.as_str()), members }));
+            kept.push(Item::Section(Section { id: id.clone(), name: name.clone(), color: None, collapsed: folded.contains(id.as_str()), members }));
         }
     }
     *items = kept;

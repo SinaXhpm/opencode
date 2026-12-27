@@ -226,7 +226,7 @@ fn section_card(
                     .child(super::row::preview_tab(s, p, tab, nav_order, show_hints, false, None, grouped)),
             )
         });
-        block = block.child(super::rows_column(super::REACH, grouped.then_some(p.border_muted)).key("rows").children(rows));
+        block = block.child(super::rows_column(super::REACH, super::Rail::beside(p, section)).key("rows").children(rows));
     }
     if lifted {
         block = block.elevate(p.floating);

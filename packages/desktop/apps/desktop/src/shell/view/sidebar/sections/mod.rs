@@ -5,6 +5,7 @@
 //! small bar along the sidebar's foot counts them and offers Group (⌘G) and Clear.
 
 mod bar;
+pub(crate) mod color;
 mod header;
 pub(crate) mod look;
 mod menu;
@@ -19,6 +20,7 @@ pub(super) use row::touch_action_buckets;
 pub(crate) use menu::{run_session_menu, run_tab_menu, session_add_to, tab_menu_lines};
 
 use super::*;
+use color::Rail;
 use crate::tabs::sections::{self as sec, Entry, LIVE};
 use opencode_i18n::t;
 
@@ -64,10 +66,10 @@ pub(crate) fn row_slot(s: &App, row: El, virtual_band: bool) -> El {
 
 /// A section's block, in either sort: its header over its rows' group, gliding on `GLIDE`.
 /// `rows` is `None` while folded, so the group wipes shut as one and the blocks below glide up.
-/// When `rail` is `Some(color)`, rows indent to the leading-icon header's text spine with a 1 pt
-/// vertical guide rail centered under the 16 pt icon. When `virtual_band` is active, the block
-/// mounts whole and retires immediately without holding flex layout, while user-toggled folds on a
-/// mounted block keep `fold`.
+/// A guide `rail` indents the rows to the leading-icon header's text spine with a 1 pt vertical
+/// line centered under the 16 pt icon; a section's colored one leaves them where they are. When
+/// `virtual_band` is active, the block mounts whole and retires immediately without holding flex
+/// layout, while user-toggled folds on a mounted block keep `fold`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn section_block(
     s: &App,
@@ -77,7 +79,7 @@ pub(crate) fn section_block(
     rows: Option<Vec<El>>,
     created: bool,
     rows_top: f32,
-    rail: Option<Color>,
+    rail: Option<Rail>,
     virtual_band: bool,
 ) -> El {
     let reduced_motion = *s.appearance_state.reduced_motion;
@@ -98,11 +100,17 @@ pub(crate) fn section_block(
     )
 }
 
-/// The column a section's rows stand in, `rows_top` under its header; with a `rail`, indented
-/// beside it.
-fn rows_column(rows_top: f32, rail: Option<Color>) -> El {
+/// The column a section's rows stand in, `rows_top` under its header, beside its `rail`.
+fn rows_column(rows_top: f32, rail: Option<Rail>) -> El {
     let rows = col().w_full().pt(rows_top);
-    let Some(color) = rail else { return rows };
+    let color = match rail {
+        None => return rows,
+        Some(Rail::Section(color)) => {
+            let line = el().key("group-rail").pin(Some(-5.0), Some(4.0), None, Some(4.0 + rows_top)).w(2.0).radius(1.0).fill(color).a11y_hidden();
+            return rows.child(line);
+        }
+        Some(Rail::Guide(color)) => color,
+    };
     rows.pl(super::section_head::GROUP_INDENT).child(
         el().key("group-rail")
             .pin(Some(super::section_head::PAD_START + 7.5), Some(4.0), None, Some(5.0 + rows_top))
@@ -316,7 +324,7 @@ pub(crate) fn list(s: &App, p: &Pal, lead: Option<El>) -> El {
                     flush_rows(&mut rows_out, &mut row_run);
                     rows = Some(rows_out);
                 }
-                let rail = grouped.then_some(p.border_muted);
+                let rail = Rail::beside(p, section);
                 let mut block = section_block(s, &section.id, above, Some(header), rows, created, REACH, rail, virtual_band);
                 // Vertical spacing matches `model::measure` so overlay drag stays locked.
                 if after > 0.0 {

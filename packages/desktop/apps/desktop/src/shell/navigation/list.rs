@@ -19,6 +19,7 @@ use super::row::{Design, LINE_GAP, ROW_GAP, Shown, TWO_LINE_H, render_row, rende
 use super::view_model::{HiddenMark, ListView, NavLine, Row, Section, SectionHeading, SectionKind};
 use super::DeferredFocus;
 use crate::view::{UI, UI_MED, UI_SMALL};
+use crate::view::sidebar::sections::color::Rail;
 use crate::view::sidebar::{GAP_ROOM, INSET_END, INSET_START, section_head};
 use crate::{App, Route};
 use section::render_section_header;
@@ -556,8 +557,11 @@ pub fn view(s: &App, p: &Pal) -> El {
                 rows.push(crate::view::sidebar::sections::band_spacer(format!("nav-gap-{}-{from}", section.id), run));
             }
             let rows = (!rows.is_empty()).then_some(rows);
-            let rail = matches!(section.heading, Some(SectionHeading::Project { .. } | SectionHeading::Server { .. }))
-                .then_some(p.border_muted);
+            let rail = match &section.heading {
+                Some(SectionHeading::Project { .. } | SectionHeading::Server { .. }) => Some(Rail::Guide(p.border_muted)),
+                Some(SectionHeading::User { id, .. }) => Rail::of_section(s, p, id),
+                _ => None,
+            };
             let block = crate::view::sidebar::sections::section_block(s, &section.id, above, header, rows, false, 0.0, rail, virtual_band);
             blocks = blocks.child(match section.heading {
                 Some(SectionHeading::Project { .. }) => group_drag::block(block, &section.id, groups_drag),

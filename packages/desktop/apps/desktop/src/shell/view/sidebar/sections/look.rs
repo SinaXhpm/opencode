@@ -124,9 +124,10 @@ fn sections_scene(s: &mut App, picks: bool) {
     let picked = [5, 6, 7, 9].map(|i| uid(s, i));
     let st = sec::state_mut(s);
     st.doc.sections = vec![
-        crate::tabs::sections::Section { id: "scene-lumen".into(), name: "Lumen".into(), collapsed: false, members: lumen },
-        crate::tabs::sections::Section { id: "scene-harbor".into(), name: "Harbor".into(), collapsed: false, members: harbor },
+        crate::tabs::sections::Section { id: "scene-lumen".into(), name: "Lumen".into(), members: lumen, ..Default::default() },
+        crate::tabs::sections::Section { id: "scene-harbor".into(), name: "Harbor".into(), members: harbor, ..Default::default() },
     ];
+    st.doc.color_rest();
     st.selection = crate::tabs::sections::select::Selection::Empty;
     if picks {
         for u in &picked {

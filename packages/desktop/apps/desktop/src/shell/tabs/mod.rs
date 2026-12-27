@@ -332,6 +332,7 @@ pub const CLOSED_LIMIT: usize = 100;
 pub struct ClosedGroup {
     pub id: String,
     pub name: String,
+    pub color: Option<opencode_runtime::pins::PinColor>,
     pub member_index: usize,
     pub collapsed: bool,
 }
