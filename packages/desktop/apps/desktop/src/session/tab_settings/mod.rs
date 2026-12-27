@@ -1,8 +1,9 @@
-//! Tab settings…, in every tab's menu: the provider and model the tab uses, which of the
-//! provider's accounts, and the proxy its messages go through. The server keeps a session's
-//! account and proxy ([`SessionSetup`]); a new-session tab's wait here for its first prompt
-//! ([`draft`]). The model is the composer's own pick, made from here.
+//! Tab settings…, in every tab's menu and a session's header ([`button`]): the provider and
+//! model the tab uses, which of the provider's accounts, and the proxy its messages go through.
+//! The server keeps a session's account and proxy ([`SessionSetup`]); a new-session tab's wait
+//! here for its first prompt ([`draft`]). The model is the composer's own pick, made from here.
 
+mod button;
 mod draft;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod story;
@@ -21,6 +22,7 @@ use crate::pickers::{Effort, PickerHost as _, Selection};
 use crate::session_menu::Line;
 use crate::{App, popup};
 
+pub(crate) use button::button;
 pub(crate) use draft::for_prompt;
 
 const OVERLAY_ID: &str = "dialog.tab_settings";
